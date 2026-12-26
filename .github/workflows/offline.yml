@@ -1,0 +1,63 @@
+name: Offline regression
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/offline.yml', 'requests/offline/*.json']
+permissions: {}
+jobs:
+  runner_smoke:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Verify hosted CPU runner
+        run: python3 -c 'assert sum(range(101)) == 5050; print("PASS: hosted CPU runner")'
+  offline:
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || vars.PRIVATE_SOURCE_SHA != '')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Run pinned source regression
+        shell: bash
+        env:
+          PRIVATE_SOURCE_REPO: ${{ vars.PRIVATE_SOURCE_REPO }}
+          PRIVATE_SOURCE_SHA: ${{ vars.PRIVATE_SOURCE_SHA }}
+          PRIVATE_SOURCE_READ_TOKEN: ${{ secrets.PRIVATE_SOURCE_READ_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$PRIVATE_SOURCE_REPO" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ || ! "$PRIVATE_SOURCE_SHA" =~ ^[a-f0-9]{40}$ || -z "$PRIVATE_SOURCE_READ_TOKEN" ]]; then
+            echo "FAIL: source configuration missing or invalid"
+            exit 1
+          fi
+          tmp="$(mktemp -d "$RUNNER_TEMP/offline.XXXXXX")"
+          trap 'rm -rf "$tmp"' EXIT
+          cat > "$tmp/askpass" <<'SH'
+          #!/bin/sh
+          case "$1" in
+            *Username*) printf '%s\n' x-access-token ;;
+            *Password*) printf '%s\n' "$PRIVATE_SOURCE_READ_TOKEN" ;;
+            *) exit 1 ;;
+          esac
+          SH
+          chmod 700 "$tmp/askpass"
+          if ! (
+            export GIT_ASKPASS="$tmp/askpass" GIT_TERMINAL_PROMPT=0
+            git init -q "$tmp/source"
+            git -C "$tmp/source" remote add origin "https://github.com/$PRIVATE_SOURCE_REPO.git"
+            git -C "$tmp/source" fetch --no-tags --depth=1 origin "$PRIVATE_SOURCE_SHA"
+            git -C "$tmp/source" checkout -q --detach FETCH_HEAD
+            test "$(git -C "$tmp/source" rev-parse HEAD)" = "$PRIVATE_SOURCE_SHA"
+          ) > "$tmp/checkout.log" 2>&1; then
+            echo "FAIL: pinned source access"
+            exit 1
+          fi
+          unset PRIVATE_SOURCE_READ_TOKEN
+          rm -f "$tmp/askpass" "$tmp/checkout.log"
+          cd "$tmp/source"
+          if python3 -B -m unittest discover -s tests -p test_agent.py -v > "$tmp/test.log" 2>&1; then
+            echo "PASS: pinned offline regression"
+          else
+            echo "FAIL: pinned offline regression"
+            exit 1
+          fi
