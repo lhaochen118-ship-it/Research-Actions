@@ -12,7 +12,8 @@ jobs:
     timeout-minutes: 3
     steps:
       - name: Verify hosted CPU runner
-        run: python3 -c 'assert sum(range(101)) == 5050; print("PASS: hosted CPU runner")'
+        run: |
+          python3 -c 'assert sum(range(101)) == 5050; print("PASS: hosted CPU runner")'
   offline:
     if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || vars.PRIVATE_SOURCE_SHA != '')
     runs-on: ubuntu-latest
