@@ -104,8 +104,8 @@ jobs:
           import json, os, urllib.request
           base = "https://api.github.com/repos/lhaochen118-ship-it/VNPTAIC"
           headers = {"Authorization":"Bearer " + os.environ["VNPT_RESULT_WRITE_TOKEN"],"Accept":"application/vnd.github+json","Content-Type":"application/json"}
-          def call(path, payload=None):
-              req = urllib.request.Request(base+path, headers=headers, data=None if payload is None else json.dumps(payload).encode())
+          def call(path, payload=None, method=None):
+              req = urllib.request.Request(base+path, headers=headers, data=None if payload is None else json.dumps(payload).encode(), method=method)
               with urllib.request.urlopen(req, timeout=30) as response:
                   return json.load(response)
           try:
@@ -114,7 +114,7 @@ jobs:
               batch = os.environ["EXPERIMENT_ID"]
               import base64
               reservation = base64.b64encode(json.dumps({"batch_id":batch,"source_sha":os.environ["SOURCE_SHA"],"runner":"Research-Actions","run_id":os.environ["GITHUB_RUN_ID"]}).encode()).decode()
-              call("/contents/docs/benchmark-executions/"+batch+".json", {"message":"reserve benchmark "+batch,"content":reservation,"branch":"main"})
+              call("/contents/docs/benchmark-executions/"+batch+".json", {"message":"reserve benchmark "+batch,"content":reservation,"branch":"main"}, method="PUT")
               rel = call("/releases", {"tag_name":"result-"+batch,"name":batch,"draft":True,"body":"Original official kit output and sanitized metrics. Do not publish."})
               with open(os.environ["GITHUB_ENV"],"a") as out:
                   print("PRIVATE_RELEASE_ID="+str(int(rel["id"])),file=out)
