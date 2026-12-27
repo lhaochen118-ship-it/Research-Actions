@@ -64,7 +64,22 @@ jobs:
                 [ ! -f "$f" ] || node --check "$f" || exit 1
               done
               node --test tests/*.test.mjs tests/e2e/*.test.mjs
-            ) > "$tmp/test.log" 2>&1 || { echo "FAIL: Node regression"; exit 1; }
+            ) > "$tmp/test.log" 2>&1 || {
+              # Emit numerical TAP positions and totals only, never private test names or messages.
+              python3 - "$tmp/test.log" <<'PY'
+          import re, sys
+          from pathlib import Path
+          for line in Path(sys.argv[1]).read_text(errors="replace").splitlines():
+              m = re.match(r"^not ok (\d+)\b", line)
+              if m:
+                  print("Failed test ordinal:", m.group(1))
+              m = re.fullmatch(r"# (tests|pass|fail|cancelled|skipped|todo) (\d+)", line)
+              if m:
+                  print("Test count:", m.group(1), m.group(2))
+          PY
+              echo "FAIL: Node regression"
+              exit 1
+            }
           else
             echo "FAIL: no supported fixed regression suite"
             exit 1
