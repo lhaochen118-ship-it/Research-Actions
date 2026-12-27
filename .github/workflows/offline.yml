@@ -14,6 +14,17 @@ jobs:
       - name: Verify hosted CPU runner
         run: |
           python3 -c 'assert sum(range(101)) == 5050; print("PASS: hosted CPU runner")'
+      - name: Check readiness for the existing peer workflow
+        env:
+          REIMPLE_GITHUB_TOKEN: ${{ secrets.REIMPLE_GITHUB_TOKEN }}
+          REIMPLE_CLAUDE_FIRE_URL: ${{ secrets.REIMPLE_CLAUDE_FIRE_URL || vars.REIMPLE_CLAUDE_FIRE_URL }}
+          REIMPLE_CLAUDE_FIRE_TOKEN: ${{ secrets.REIMPLE_CLAUDE_FIRE_TOKEN }}
+        run: |
+          python3 - <<'PY'
+          import os
+          for name in ("REIMPLE_GITHUB_TOKEN", "REIMPLE_CLAUDE_FIRE_URL", "REIMPLE_CLAUDE_FIRE_TOKEN"):
+              print(name + ": " + ("CONFIGURED" if os.environ.get(name) else "MISSING"))
+          PY
   offline:
     if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || vars.PRIVATE_SOURCE_SHA != '')
     runs-on: ubuntu-latest
