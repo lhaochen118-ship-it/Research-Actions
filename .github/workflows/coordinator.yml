@@ -19,7 +19,8 @@ concurrency:
   cancel-in-progress: false
 jobs:
   peer:
-    if: github.repository == 'lhaochen118-ship-it/Research-Actions' && github.ref == 'refs/heads/main' && github.run_attempt == 1 && (github.event_name != 'push' || github.event.head_commit.message != 'test: independently verify committed CPU smoke')
+    if: >-
+      github.repository == 'lhaochen118-ship-it/Research-Actions' && github.ref == 'refs/heads/main' && github.run_attempt == 1 && (github.event_name != 'push' || github.event.head_commit.message != 'test: independently verify committed CPU smoke')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -61,7 +62,8 @@ jobs:
           echo "PASS: peer writer"
 
   verify_smoke:
-    if: github.repository == 'lhaochen118-ship-it/Research-Actions' && github.ref == 'refs/heads/main' && github.run_attempt == 1 && github.event_name == 'push' && github.event.head_commit.message == 'test: independently verify committed CPU smoke'
+    if: >-
+      github.repository == 'lhaochen118-ship-it/Research-Actions' && github.ref == 'refs/heads/main' && github.run_attempt == 1 && github.event_name == 'push' && github.event.head_commit.message == 'test: independently verify committed CPU smoke'
     runs-on: ubuntu-latest
     timeout-minutes: 3
     steps:
