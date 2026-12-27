@@ -63,7 +63,7 @@ jobs:
               for f in src/*.mjs cli/*.mjs acceptance/*.mjs tests/*.mjs tests/*/*.mjs; do
                 [ ! -f "$f" ] || node --check "$f" || exit 1
               done
-              node --test tests/*.test.mjs tests/e2e/*.test.mjs
+              node --test --test-reporter=tap tests/*.test.mjs tests/e2e/*.test.mjs
             ) > "$tmp/test.log" 2>&1 || {
               # Emit numerical TAP positions and totals only, never private test names or messages.
               python3 - "$tmp/test.log" <<'PY'
