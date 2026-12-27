@@ -56,9 +56,17 @@ jobs:
           unset PRIVATE_SOURCE_READ_TOKEN
           rm -f "$tmp/askpass" "$tmp/checkout.log"
           cd "$tmp/source"
-          if python3 -B -m unittest discover -s tests -p test_agent.py -v > "$tmp/test.log" 2>&1; then
-            echo "PASS: pinned offline regression"
+          if [ -f tests/test_agent.py ]; then
+            python3 -B -m unittest discover -s tests -p test_agent.py -v > "$tmp/test.log" 2>&1 || { echo "FAIL: Python regression"; exit 1; }
+          elif [ -f src/driver.mjs ] && [ -f tests/pool.test.mjs ]; then
+            (
+              for f in src/*.mjs cli/*.mjs acceptance/*.mjs tests/*.mjs tests/*/*.mjs; do
+                [ ! -f "$f" ] || node --check "$f" || exit 1
+              done
+              node --test tests/*.test.mjs tests/e2e/*.test.mjs
+            ) > "$tmp/test.log" 2>&1 || { echo "FAIL: Node regression"; exit 1; }
           else
-            echo "FAIL: pinned offline regression"
+            echo "FAIL: no supported fixed regression suite"
             exit 1
           fi
+          echo "PASS: pinned offline regression"
