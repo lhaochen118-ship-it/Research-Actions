@@ -71,9 +71,9 @@ jobs:
           assert set(c) == {"source_sha","experiment_id","scope","lane","key_index","model","reasoning","concurrency"}
           assert c["experiment_id"] == i and c["scope"] == "official" and c["lane"] == "A" and c["key_index"] == 1
           assert re.fullmatch("[a-f0-9]{40}", c["source_sha"])
-          assert c["model"] == "swift" and c["reasoning"] == "off" and c["concurrency"] == 8
+          assert c["model"] == "swift" and c["reasoning"] == "off" and c["concurrency"] in (4, 8)
           with open(os.environ["GITHUB_ENV"], "a") as out:
-              for k,v in {"EXPERIMENT_ID":i,"SOURCE_SHA":c["source_sha"],"TASK_SCOPE":"tasks/public","LANE":"A","KEY_INDEX":"1","MODEL":"swift","REASONING":"off","TRIAL_CONCURRENCY":"8"}.items():
+              for k,v in {"EXPERIMENT_ID":i,"SOURCE_SHA":c["source_sha"],"TASK_SCOPE":"tasks/public","LANE":"A","KEY_INDEX":"1","MODEL":"swift","REASONING":"off","TRIAL_CONCURRENCY":str(c["concurrency"])}.items():
                   print(f"{k}={v}", file=out)
           Path(".source-sha").write_text(c["source_sha"])
           PY
