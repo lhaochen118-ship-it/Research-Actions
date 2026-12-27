@@ -7,8 +7,7 @@ on:
 permissions: {}
 jobs:
   runner_smoke:
-    if: >-
-      github.ref == 'refs/heads/main' && !(github.event.head_commit.message == 'report: VNPT completed backoff batch')
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 3
     steps:
@@ -27,8 +26,7 @@ jobs:
               print(name + ": " + ("CONFIGURED" if os.environ.get(name) else "MISSING"))
           PY
   offline:
-    if: >-
-      github.ref == 'refs/heads/main' && !(github.event.head_commit.message == 'report: VNPT completed backoff batch') && (github.event_name == 'workflow_dispatch' || vars.PRIVATE_SOURCE_SHA != '')
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || vars.PRIVATE_SOURCE_SHA != '')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -114,35 +112,3 @@ jobs:
             exit 1
           fi
           echo "PASS: pinned offline regression"
-
-  vnpt_result_readback:
-    if: >-
-      github.ref == 'refs/heads/main' && github.event.head_commit.message == 'report: VNPT completed backoff batch'
-    runs-on: ubuntu-latest
-    timeout-minutes: 3
-    steps:
-      - name: Verify and summarize completed private metrics without model calls
-        env:
-          VNPT_RESULT_WRITE_TOKEN: ${{ secrets.VNPT_RESULT_WRITE_TOKEN }}
-        run: |
-          set -euo pipefail
-          umask 077
-          curl -fsSL --max-time 60 -H "Authorization: Bearer $VNPT_RESULT_WRITE_TOKEN" -H 'Accept: application/octet-stream' 'https://api.github.com/repos/lhaochen118-ship-it/VNPTAIC/releases/assets/950994638' -o "$RUNNER_TEMP/metrics.json"
-          python3 - <<'PY'
-          import base64, collections, hashlib, json, os, pathlib, urllib.request
-          raw = pathlib.Path(os.environ["RUNNER_TEMP"], "metrics.json").read_bytes()
-          assert hashlib.sha256(raw).hexdigest() == "f270dcb15601499cadd2267cd3ec643ac55d50e95a8bbeeb3d23f449d81fa162"
-          m = json.loads(raw)
-          assert m["experiment_id"] == "b20261227-swift-n8-backoff-r1" and m["source_sha"] == "49a6ab4e635a0f6211020b0b6c34b9770f918513" and m["observed"] == 100
-          rows = m.pop("trials")
-          assert len(rows) == 100
-          def total(k):
-              return sum(t[k] for t in rows if isinstance(t.get(k), (int, float)))
-          m.update(status_counts=dict(collections.Counter(str(t.get("status")) for t in rows)), errors_429=total("errors_429"), tasks_with_429=sum(t.get("errors_429", 0)>0 for t in rows), errors_other=total("errors_other"), observed_input_tokens=total("input_tokens"), observed_output_tokens=total("output_tokens"), responses=total("responses"), tools=total("tools"), cut_off=total("cut_off"), asset_sha256=hashlib.sha256(raw).hexdigest())
-          m["observed_total_tokens"] = m["observed_input_tokens"] + m["observed_output_tokens"]
-          payload = {"message":"docs: record verified aggregate of completed online benchmark","content":base64.b64encode((json.dumps(m,indent=2)+"\n").encode()).decode(),"branch":"main"}
-          req = urllib.request.Request("https://api.github.com/repos/lhaochen118-ship-it/VNPTAIC/contents/docs/results/b20261227-swift-n8-backoff-r1-summary.json", data=json.dumps(payload).encode(),method="PUT",headers={"Authorization":"Bearer "+os.environ["VNPT_RESULT_WRITE_TOKEN"],"Accept":"application/vnd.github+json","Content-Type":"application/json"})
-          with urllib.request.urlopen(req,timeout=30) as response:
-              assert response.status == 201
-          print("PASS: verified metrics summarized privately")
-          PY
