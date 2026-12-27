@@ -1,0 +1,61 @@
+# The live migration starts with only the authorized scoped peer smoke.
+# No shared compute, scheduled runs, VNPT API keys or additional writers.
+name: ReImple coordinator
+on:
+  push:
+    branches: [main]
+    paths: ['requests/coordinator/peer-smoke-*.json']
+  workflow_dispatch:
+    inputs:
+      process_id:
+        description: Existing private peer process ID
+        type: string
+        default: vnptaic-actions-smoke-20261227
+        required: true
+permissions: {}
+concurrency:
+  group: reimple-central-writer-v2
+  queue: max
+  cancel-in-progress: false
+jobs:
+  peer:
+    if: github.repository == 'lhaochen118-ship-it/Research-Actions' && github.ref == 'refs/heads/main' && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Fetch authorized current private control source
+        shell: bash
+        env:
+          PRIVATE_SOURCE_READ_TOKEN: ${{ secrets.PRIVATE_SOURCE_READ_TOKEN }}
+        run: |
+          set -euo pipefail
+          [[ -n "$PRIVATE_SOURCE_READ_TOKEN" ]] || { echo "FAIL: control credential missing"; exit 1; }
+          umask 077
+          tmp="$(mktemp -d "$RUNNER_TEMP/ri-checkout.XXXXXX")"
+          trap 'rm -rf "$tmp"' EXIT
+          cat > "$tmp/askpass" <<'SH'
+          #!/bin/sh
+          case "$1" in
+            *Username*) printf '%s\n' x-access-token ;;
+            *Password*) printf '%s\n' "$PRIVATE_SOURCE_READ_TOKEN" ;;
+            *) exit 1 ;;
+          esac
+          SH
+          chmod 700 "$tmp/askpass"
+          if ! GIT_ASKPASS="$tmp/askpass" GIT_TERMINAL_PROMPT=0 git clone --quiet --depth 1 --single-branch --branch main https://github.com/lhaochen118-ship-it/ReImple.git "$RUNNER_TEMP/reimple-control" > "$tmp/checkout.log" 2>&1; then
+            echo "FAIL: private control checkout"
+            exit 1
+          fi
+      - name: Run existing peer writer
+        working-directory: ${{ runner.temp }}/reimple-control
+        shell: bash
+        env:
+          PEER_PROCESS: ${{ inputs.process_id || 'vnptaic-actions-smoke-20261227' }}
+          REIMPLE_GITHUB_TOKEN: ${{ secrets.REIMPLE_GITHUB_TOKEN }}
+          REIMPLE_CLAUDE_FIRE_URL: ${{ secrets.REIMPLE_CLAUDE_FIRE_URL }}
+          REIMPLE_CLAUDE_FIRE_TOKEN: ${{ secrets.REIMPLE_CLAUDE_FIRE_TOKEN }}
+        run: |
+          set -euo pipefail
+          [[ "$PEER_PROCESS" =~ ^[a-z0-9][a-z0-9-]{2,79}$ ]] || { echo "FAIL: process scope"; exit 1; }
+          REIMPLE_CONTROL_SHA="$(git rev-parse HEAD)" node cli/peer-writer.mjs "$PEER_PROCESS" > "$RUNNER_TEMP/reimple-worker.log" 2>&1 || { echo "FAIL: peer writer; inspect private state/receipts"; exit 1; }
+          echo "PASS: peer writer"
