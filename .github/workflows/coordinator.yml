@@ -1,10 +1,10 @@
-# The live migration starts with only the authorized scoped peer smoke.
+# One scoped peer writer; manual or explicit main-push process selection.
 # No shared compute, scheduled runs, VNPT API keys or additional writers.
 name: ReImple coordinator
 on:
   push:
     branches: [main]
-    paths: ['requests/coordinator/peer-smoke-*.json']
+    paths: ['requests/coordinator/peer-smoke-*.json', 'requests/coordinator/peer-run-*.json']
   workflow_dispatch:
     inputs:
       process_id:
@@ -51,12 +51,13 @@ jobs:
         working-directory: ${{ runner.temp }}/reimple-control
         shell: bash
         env:
-          PEER_PROCESS: ${{ inputs.process_id || 'vnptaic-actions-smoke-20261227' }}
+          PEER_PROCESS: ${{ inputs.process_id || (startsWith(github.event.head_commit.message, 'peer: ') && github.event.head_commit.message) || 'vnptaic-actions-smoke-20261227' }}
           REIMPLE_GITHUB_TOKEN: ${{ secrets.REIMPLE_GITHUB_TOKEN }}
           REIMPLE_CLAUDE_FIRE_URL: ${{ secrets.REIMPLE_CLAUDE_FIRE_URL }}
           REIMPLE_CLAUDE_FIRE_TOKEN: ${{ secrets.REIMPLE_CLAUDE_FIRE_TOKEN }}
         run: |
           set -euo pipefail
+          PEER_PROCESS="${PEER_PROCESS#peer: }"
           [[ "$PEER_PROCESS" =~ ^[a-z0-9][a-z0-9-]{2,79}$ ]] || { echo "FAIL: process scope"; exit 1; }
           REIMPLE_CONTROL_SHA="$(git rev-parse HEAD)" node cli/peer-writer.mjs "$PEER_PROCESS" > "$RUNNER_TEMP/reimple-worker.log" 2>&1 || { echo "FAIL: peer writer; inspect private state/receipts"; exit 1; }
           echo "PASS: peer writer"
