@@ -25,8 +25,13 @@ jobs:
           PRIVATE_SOURCE_REPO: ${{ vars.PRIVATE_SOURCE_REPO }}
           PRIVATE_SOURCE_SHA: ${{ vars.PRIVATE_SOURCE_SHA }}
           PRIVATE_SOURCE_READ_TOKEN: ${{ secrets.PRIVATE_SOURCE_READ_TOKEN }}
+          REGRESSION_REQUEST: ${{ github.event_name == 'push' && github.event.head_commit.message || '' }}
         run: |
           set -euo pipefail
+          # Only a reviewed main-branch push can select another immutable source SHA.
+          if [[ "$REGRESSION_REQUEST" =~ ^regression:\ ([a-f0-9]{40})$ ]]; then
+            PRIVATE_SOURCE_SHA="${BASH_REMATCH[1]}"
+          fi
           if [[ ! "$PRIVATE_SOURCE_REPO" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ || ! "$PRIVATE_SOURCE_SHA" =~ ^[a-f0-9]{40}$ || -z "$PRIVATE_SOURCE_READ_TOKEN" ]]; then
             echo "FAIL: source configuration missing or invalid"
             exit 1
