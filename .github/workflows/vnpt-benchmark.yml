@@ -68,12 +68,24 @@ jobs:
           from pathlib import Path
           i = os.environ["EXPERIMENT_ID"]
           c = json.loads(Path("docs/benchmark-requests", i + ".json").read_text())
+          route = {k: c.pop(k) for k in ("strong", "threshold", "on_correction") if k in c}
           assert set(c) == {"source_sha","experiment_id","scope","lane","key_index","model","reasoning","concurrency"}
-          assert c["experiment_id"] == i and c["scope"] == "official" and c["lane"] == "A" and c["key_index"] == 1
+          assert c["experiment_id"] == i and c["scope"] == "official" and c["lane"] == "A" and type(c["key_index"]) is int and c["key_index"] == 1
           assert re.fullmatch("[a-f0-9]{40}", c["source_sha"])
-          assert c["model"] == "swift" and c["reasoning"] == "off" and c["concurrency"] in (4, 8)
+          assert c["reasoning"] == "off" and type(c["concurrency"]) is int
+          model = c["model"]
+          args = "--ak model=" + model
+          if route:
+              assert set(route) == {"strong", "threshold", "on_correction"}
+              strong, after, correction = route["strong"], route["threshold"], route["on_correction"]
+              assert (model, strong) in {("swift", "flash"), ("swift", "pro"), ("flash", "pro")} and c["concurrency"] == 1
+              assert type(after) is int and after in (2, 5, 8) and type(correction) is bool
+              args += f" --ak strong={strong} --ak threshold={after} --ak on_correction={str(correction).lower()}"
+              model += f">{strong}@{after}" + "+correction" * correction
+          else:
+              assert model == "swift" and c["concurrency"] in (1, 4, 8)
           with open(os.environ["GITHUB_ENV"], "a") as out:
-              for k,v in {"EXPERIMENT_ID":i,"SOURCE_SHA":c["source_sha"],"TASK_SCOPE":"tasks/public","LANE":"A","KEY_INDEX":"1","MODEL":"swift","REASONING":"off","TRIAL_CONCURRENCY":str(c["concurrency"])}.items():
+              for k,v in {"EXPERIMENT_ID":i,"SOURCE_SHA":c["source_sha"],"TASK_SCOPE":"tasks/public","LANE":"A","KEY_INDEX":"1","MODEL":model,"REASONING":"off","AGENT_ARGS":args,"TRIAL_CONCURRENCY":str(c["concurrency"])}.items():
                   print(f"{k}={v}", file=out)
           Path(".source-sha").write_text(c["source_sha"])
           PY
@@ -135,9 +147,22 @@ jobs:
           unset VNPTAI_API_KEY
           . .venv/bin/activate
           status=0
-          python scripts/progress.py "$EXPERIMENT_ID" 100 track2 batch run --batch-id "$EXPERIMENT_ID" --agent-import-path harness.agent:Agent -n "$TRIAL_CONCURRENCY" --ak model=swift || status=$?
+          timeout -s INT -k 60 325m python scripts/progress.py "$EXPERIMENT_ID" 100 track2 batch run --batch-id "$EXPERIMENT_ID" --agent-import-path harness.agent:Agent -n "$TRIAL_CONCURRENCY" $AGENT_ARGS || status=$?
           RUNNER_EXIT="$status" python scripts/summarize.py "$EXPERIMENT_ID" > "$RUNNER_TEMP/vnpt-summary.log" 2>&1 || true
-          [ "$status" = 0 ] || { echo "FAIL: official benchmark"; exit "$status"; }
+          if [ "$status" != 0 ]; then
+            if [ -d "jobs/$EXPERIMENT_ID" ]; then
+              scan=0
+              grep -rqaF -f <(sed -n 's/^VNPTAI_API_KEY=//p' .env.team) "jobs/$EXPERIMENT_ID" || scan=$?
+              if [ "$scan" = 1 ]; then
+                tar -czf "job-state_$EXPERIMENT_ID.tar.gz" "jobs/$EXPERIMENT_ID"
+                echo "PASS: incomplete original job state archived privately; no automatic resume"
+              else
+                echo "FAIL: state secret scan matched or unavailable; retain sanitized metrics only"
+              fi
+            fi
+            echo "FAIL: official benchmark incomplete, exit $status; no pack"
+            exit "$status"
+          fi
           track2 submit pack "$EXPERIMENT_ID" --harness-version "$SOURCE_SHA" > "$RUNNER_TEMP/vnpt-pack.log" 2>&1 || { echo "FAIL: official pack"; exit 1; }
           echo "PASS: original official pack"
       - name: Store original ZIP and metrics privately
@@ -149,7 +174,7 @@ jobs:
         run: |
           set -euo pipefail
           url="https://uploads.github.com/repos/lhaochen118-ship-it/VNPTAIC/releases/$PRIVATE_RELEASE_ID/assets"
-          for file in "benchmark-results/$EXPERIMENT_ID.json" "batch_$EXPERIMENT_ID.zip"; do
+          for file in "benchmark-results/$EXPERIMENT_ID.json" "batch_$EXPERIMENT_ID.zip" "job-state_$EXPERIMENT_ID.tar.gz"; do
             [ -f "$file" ] || continue
             curl -fsS --max-time 300 -X POST -H "Authorization: Bearer $VNPT_RESULT_WRITE_TOKEN" -H 'Content-Type: application/octet-stream' --data-binary "@$file" "$url?name=$(basename "$file")" > "$RUNNER_TEMP/vnpt-upload.json" || { echo "FAIL: private result upload"; exit 1; }
             echo "PASS: private result upload"
