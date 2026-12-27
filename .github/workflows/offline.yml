@@ -42,6 +42,9 @@ jobs:
           # Only a reviewed main-branch push can select another immutable source SHA.
           if [[ "$REGRESSION_REQUEST" =~ ^regression:\ ([a-f0-9]{40})$ ]]; then
             PRIVATE_SOURCE_SHA="${BASH_REMATCH[1]}"
+          elif [[ "$REGRESSION_REQUEST" =~ ^vnpt-regression:\ ([a-f0-9]{40})$ ]]; then
+            PRIVATE_SOURCE_REPO="lhaochen118-ship-it/VNPTAIC"
+            PRIVATE_SOURCE_SHA="${BASH_REMATCH[1]}"
           fi
           if [[ ! "$PRIVATE_SOURCE_REPO" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ || ! "$PRIVATE_SOURCE_SHA" =~ ^[a-f0-9]{40}$ || -z "$PRIVATE_SOURCE_READ_TOKEN" ]]; then
             echo "FAIL: source configuration missing or invalid"
@@ -74,6 +77,14 @@ jobs:
           cd "$tmp/source"
           if [ -f tests/test_agent.py ]; then
             python3 -B -m unittest discover -s tests -p test_agent.py -v > "$tmp/test.log" 2>&1 || { echo "FAIL: Python regression"; exit 1; }
+            if [ -f tests/test_deadline.py ]; then
+              python3 -B -m unittest discover -s tests -p test_deadline.py -v >> "$tmp/test.log" 2>&1 || { echo "FAIL: deadline regression"; exit 1; }
+            fi
+            python3 - "$tmp/test.log" <<'PY'
+          import pathlib, re, sys
+          for count in re.findall(r"(?m)^Ran (\d+) tests? in ", pathlib.Path(sys.argv[1]).read_text()):
+              print("PASS: Python tests", count)
+          PY
           elif [ -f src/driver.mjs ] && [ -f tests/pool.test.mjs ]; then
             (
               for f in src/*.mjs cli/*.mjs acceptance/*.mjs tests/*.mjs tests/*/*.mjs; do
