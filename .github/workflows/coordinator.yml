@@ -86,6 +86,25 @@ jobs:
         run: |
           set -euo pipefail
           [[ -n "$REIMPLE_KAGGLE_ACCOUNTS" ]] || { echo "FAIL: authorized compute credentials missing"; exit 1; }
-          REIMPLE_CONTROL_SHA="$(git rev-parse HEAD)" node src/driver.mjs > "$RUNNER_TEMP/reimple-worker.log" 2>&1 || { echo "FAIL: scoped compute writer; inspect private state"; exit 1; }
+          if ! REIMPLE_CONTROL_SHA="$(git rev-parse HEAD)" node src/driver.mjs > "$RUNNER_TEMP/reimple-worker.log" 2>&1; then
+            grep -E '^COORDINATOR_FAILURE \{"stage":"[a-z-]+","reason":"[A-Z0-9_]+"\}
+          grep '^SCOPED_COMPUTE ' "$RUNNER_TEMP/reimple-worker.log" || true
+          echo "PASS: scoped compute writer"
+ "$RUNNER_TEMP/reimple-worker.log" || true
+            if grep -q '"stage":"configuration"' "$RUNNER_TEMP/reimple-worker.log"; then
+              node --input-type=module - <<'JS'
+          import {credentials} from "./src/pool.mjs";
+          try {
+            const entries=credentials(process.env.REIMPLE_KAGGLE_ACCOUNTS,process.env.REIMPLE_KAGGLE_TOKEN_UPDATES);
+            console.log("Credential schema: VALID; entries="+entries.length);
+          } catch(e) {
+            const known=["Invalid credential JSON","Invalid credential array","Invalid token update","Invalid or duplicate alias","Invalid token format","Invalid optional username"];
+            console.log("Credential schema: "+(known.includes(e.message)?e.message:"INVALID"));
+          }
+          JS
+            fi
+            echo "FAIL: scoped compute writer"
+            exit 1
+          fi
           grep '^SCOPED_COMPUTE ' "$RUNNER_TEMP/reimple-worker.log" || true
           echo "PASS: scoped compute writer"
