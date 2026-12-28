@@ -6,28 +6,8 @@ on:
     paths: ['.github/workflows/offline.yml', 'requests/offline/*.json']
 permissions: {}
 jobs:
-  runner_smoke:
-    if: github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
-    timeout-minutes: 3
-    steps:
-      - name: Verify hosted CPU runner
-        run: |
-          python3 -c 'assert sum(range(101)) == 5050; print("PASS: hosted CPU runner")'
-      - name: Check readiness for existing coordination
-        env:
-          REIMPLE_GITHUB_TOKEN: ${{ secrets.REIMPLE_GITHUB_TOKEN }}
-          REIMPLE_CLAUDE_FIRE_URL: ${{ secrets.REIMPLE_CLAUDE_FIRE_URL || vars.REIMPLE_CLAUDE_FIRE_URL }}
-          REIMPLE_CLAUDE_FIRE_TOKEN: ${{ secrets.REIMPLE_CLAUDE_FIRE_TOKEN }}
-          REIMPLE_KAGGLE_ACCOUNTS: ${{ secrets.REIMPLE_KAGGLE_ACCOUNTS }}
-        run: |
-          python3 - <<'PY'
-          import os
-          for name in ("REIMPLE_GITHUB_TOKEN", "REIMPLE_CLAUDE_FIRE_URL", "REIMPLE_CLAUDE_FIRE_TOKEN", "REIMPLE_KAGGLE_ACCOUNTS"):
-              print(name + ": " + ("CONFIGURED" if os.environ.get(name) else "MISSING"))
-          PY
   offline:
-    if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || vars.PRIVATE_SOURCE_SHA != '')
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
