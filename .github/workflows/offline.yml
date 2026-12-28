@@ -27,7 +27,8 @@ jobs:
               print(name + ": " + ("CONFIGURED" if os.environ.get(name) else "MISSING"))
           PY
   offline:
-    if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || vars.PRIVATE_SOURCE_SHA != '')
+    if: >-
+      github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || vars.PRIVATE_SOURCE_SHA != '') && github.event.head_commit.message != 'research: analyze R18 archived request timing'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -113,3 +114,155 @@ jobs:
             exit 1
           fi
           echo "PASS: pinned offline regression"
+
+  r18_latency_diagnosis:
+    if: >-
+      github.ref == 'refs/heads/main' && github.run_attempt == 1 && github.event.head_commit.message == 'research: analyze R18 archived request timing'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Analyze verified private trajectory timings without new API calls
+        env:
+          VNPT_RESULT_WRITE_TOKEN: ${{ secrets.VNPT_RESULT_WRITE_TOKEN }}
+        run: |
+          set -euo pipefail
+          umask 077
+          tmp="$(mktemp -d "$RUNNER_TEMP/r18-timing.XXXXXX")"
+          trap 'rm -rf "$tmp"' EXIT
+          export EVIDENCE_DIR="$tmp"
+          curl -fsSL --max-time 90 -H "Authorization: Bearer $VNPT_RESULT_WRITE_TOKEN" -H 'Accept: application/octet-stream' 'https://api.github.com/repos/lhaochen118-ship-it/VNPTAIC/releases/assets/954720061' -o "$tmp/state.tar.gz"
+          python3 - <<'PY'
+          import base64, collections, hashlib, json, math, os, pathlib, statistics, tarfile, urllib.request
+          root = pathlib.Path(os.environ["EVIDENCE_DIR"])
+          batch = "b20261227-route-k01-r1"
+          digest = "d9efc541d6efc57d2c7f77b0e49bc55c9490be1e35bfefcea4c07d1383f85c20"
+          assert hashlib.sha256((root/"state.tar.gz").read_bytes()).hexdigest() == digest
+          def number(x):
+              return type(x) in (int,float) and math.isfinite(x)
+          def stats(a):
+              a = sorted(a)
+              return {"n":len(a),"sum":round(sum(a),3),"p50":round(statistics.median(a),3),"p90":round(a[math.ceil(.9*len(a))-1],3),"max":round(a[-1],3)} if a else {"n":0,"sum":0,"p50":None,"p90":None,"max":None}
+          trials = {}
+          results = set()
+          with tarfile.open(root/"state.tar.gz","r:gz") as tf:
+              for item in tf:
+                  p = pathlib.PurePosixPath(item.name).parts
+                  if len(p)<3 or p[:2]!=("jobs",batch) or not item.isfile():
+                      continue
+                  if len(p)==4 and p[-1]=="result.json":
+                      with tf.extractfile(item) as s:
+                          obj=json.load(s)
+                      if obj.get("finished_at"):
+                          results.add(p[2])
+                  if len(p)==5 and p[-2:]==("agent","trajectory.json"):
+                      assert item.size<=64*1024*1024
+                      with tf.extractfile(item) as s:
+                          trials[p[2]]=json.load(s)
+          assert len(trials)==48 and len(results)==47 and results<=set(trials)
+          def analyze(items):
+              a=collections.defaultdict(list)
+              n=collections.Counter()
+              by_model=collections.defaultdict(list)
+              prompt_model=collections.defaultdict(list)
+              status=collections.Counter()
+              for obj in items:
+                  events=obj.get("events",[])
+                  status[obj["status"] if obj.get("status") in {"model_finished","budget_exhausted","unresolved","error","running"} else "unknown"]+=1
+                  prev=None
+                  starts=[]
+                  prompts=[]
+                  seen_calls=set()
+                  last_call=None
+                  for e in events:
+                      kind=e.get("type")
+                      if kind=="compaction":
+                          n["compactions"]+=1
+                      elif kind=="correction":
+                          n["corrections"]+=1
+                      elif kind=="tool":
+                          n["tool_events"]+=1
+                          n["executed_tools"]+=bool(e.get("executed"))
+                          result=e.get("result")
+                          if isinstance(result,dict):
+                              n["tool_error_fields"]+=bool(result.get("error"))
+                              n["shell_nonzero"]+=type(result.get("return_code")) is int and result["return_code"]!=0
+                          if number(e.get("elapsed")) and e["elapsed"]>=0:
+                              a["tool_latency"].append(e["elapsed"])
+                      elif kind in {"response","model_error"}:
+                          n["model_events"]+=1
+                          if kind=="response":
+                              n["responses"]+=1
+                              model=e.get("model")
+                              alias=model.rsplit("/",1)[-1] if isinstance(model,str) else "unknown"
+                              alias=alias if alias in {"v-swift","v-flash","v-pro"} else "other"
+                              if number(e.get("latency")) and e["latency"]>=0:
+                                  by_model[alias].append(e["latency"])
+                              u=e.get("usage")
+                              if isinstance(u,dict) and number(u.get("prompt_tokens")):
+                                  prompts.append(u["prompt_tokens"])
+                                  prompt_model[alias].append(u["prompt_tokens"])
+                                  n["prompt_ge_32000"]+=u["prompt_tokens"]>=32000
+                                  n["prompt_ge_64000"]+=u["prompt_tokens"]>=64000
+                              n["length_finish"]+=e.get("finish_reason")=="length"
+                              for call in e.get("tool_calls") or []:
+                                  if not isinstance(call,dict):
+                                      continue
+                                  k=(str(call.get("name")),str(call.get("arguments")))
+                                  n["proposed_native_calls"]+=1
+                                  n["repeated_exact_call_args"]+=k in seen_calls
+                                  n["consecutive_exact_call_args"]+=k==last_call
+                                  seen_calls.add(k)
+                                  last_call=k
+                          else:
+                              n["errors_429"]+=e.get("status_code")==429
+                              n["errors_other"]+=e.get("status_code")!=429
+                          at,latency=e.get("at"),e.get("latency")
+                          if not number(at) or not number(latency) or latency<0:
+                              n["model_timing_missing"]+=1
+                              prev=None
+                              continue
+                          start=at-latency
+                          if start<-.01:
+                              n["model_start_negative"]+=1
+                          starts.append(max(0,start))
+                          a["model_latency"].append(latency)
+                          if kind=="model_error":
+                              a["http429_latency" if e.get("status_code")==429 else "other_error_latency"].append(latency)
+                          if prev:
+                              pstart,pend,p429=prev
+                              gap=start-pstart
+                              if gap>=0:
+                                  a["request_start_gap"].append(gap)
+                                  n["start_gaps_lt_3_34"]+=gap<3.34
+                              else:
+                                  n["negative_start_gap"]+=1
+                              if p429:
+                                  delay=start-pend
+                                  if delay>=0:
+                                      a["post_429_to_next_request_gap"].append(delay)
+                                  else:
+                                      n["negative_post_429_gap"]+=1
+                          prev=(start,at,kind=="model_error" and e.get("status_code")==429)
+                  if starts:
+                      i=0
+                      maximum=0
+                      for j,t in enumerate(starts):
+                          while i<j and t-starts[i]>=60:
+                              i+=1
+                          maximum=max(maximum,j-i+1)
+                      a["max_requests_in_60s_per_trial"].append(maximum)
+                      n["trials_with_over_20_starts_in_60s"]+=maximum>20
+                  if prompts:
+                      a["first_prompt_tokens"].append(prompts[0])
+                      a["last_prompt_tokens"].append(prompts[-1])
+                      a["max_prompt_tokens_per_trial"].append(max(prompts))
+                  if number(obj.get("elapsed")):
+                      a["agent_elapsed"].append(obj["elapsed"])
+              return {"trials":len(items),"status_counts":dict(status),"counts":dict(n),"distributions":{k:stats(v) for k,v in a.items()},"successful_request_latency_by_model":{k:stats(v) for k,v in by_model.items()},"prompt_tokens_by_model":{k:stats(v) for k,v in prompt_model.items()}}
+          report={"batch_id":batch,"source_sha":"f4d2511425f3ebcdee448c9e078143a51c934564","archive_sha256":digest,"result_backed":analyze([trials[k] for k in results]),"all_archived":analyze(list(trials.values())),"limitations":["Request start is estimated from event timestamp minus recorded latency. Event logging overhead and clock rounding affect gaps.","Post-429 gap includes backoff and other unobserved overhead, not exact sleep. Within-trial rolling maxima do not measure cross-trial/account/provider traffic.","Tool elapsed is recorded execution time. Repeated tool arguments may be legitimate; not a redundancy or correctness verdict.","Missing usage and interrupted trajectory remain distinct. No reward, causality, or provider quota scope inferred. Read-only analysis, no model calls or resume."]}
+          payload={"message":"research: record verified R18 trajectory timing aggregates","content":base64.b64encode((json.dumps(report,indent=2)+"\n").encode()).decode(),"branch":"main"}
+          req=urllib.request.Request("https://api.github.com/repos/lhaochen118-ship-it/VNPTAIC/contents/docs/results/2026-12-28-r18-k01-timing.json",data=json.dumps(payload).encode(),method="PUT",headers={"Authorization":"Bearer "+os.environ["VNPT_RESULT_WRITE_TOKEN"],"Accept":"application/vnd.github+json","Content-Type":"application/json"})
+          with urllib.request.urlopen(req,timeout=30) as response:
+              assert response.status==201
+          print("PASS: verified archive timing aggregates committed privately")
+          PY
