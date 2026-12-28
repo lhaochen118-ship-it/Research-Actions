@@ -112,3 +112,40 @@ jobs:
             exit 1
           fi
           echo "PASS: pinned offline regression"
+
+  vnpt_r18_readback:
+    if: >-
+      github.ref == 'refs/heads/main' && github.run_attempt == 1 && github.event.head_commit.message == 'report: VNPT R18 k01 terminal metrics'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Verify and commit private sanitized metrics without model calls
+        env:
+          VNPT_RESULT_WRITE_TOKEN: ${{ secrets.VNPT_RESULT_WRITE_TOKEN }}
+        run: |
+          set -euo pipefail
+          umask 077
+          curl -fsSL --max-time 60 -H "Authorization: Bearer $VNPT_RESULT_WRITE_TOKEN" -H 'Accept: application/octet-stream' 'https://api.github.com/repos/lhaochen118-ship-it/VNPTAIC/releases/assets/954720007' -o "$RUNNER_TEMP/metrics.json"
+          python3 - <<'PY'
+          import base64, collections, hashlib, json, os, pathlib, urllib.request
+          raw = pathlib.Path(os.environ["RUNNER_TEMP"], "metrics.json").read_bytes()
+          digest = hashlib.sha256(raw).hexdigest()
+          assert digest == "5645a4518c0c522abd15315de0b9137df69c3f9304b67d92f12d04e8a66392c9"
+          m = json.loads(raw)
+          assert m["experiment_id"] == "b20261227-route-k01-r1" and m["source_sha"] == "f4d2511425f3ebcdee448c9e078143a51c934564"
+          assert m["expected"] == 100 and m["runner_exit"] == 124 and str(m["workflow_run_id"]) == "52139939078"
+          rows = m.pop("trials")
+          assert len(rows) == m["observed"] and len(rows) <= 100
+          def total(k):
+              values = [t[k] for t in rows if type(t.get(k)) in (int, float)]
+              return sum(values) if values else None
+          m.update(status_counts=dict(collections.Counter(str(t.get("status")) for t in rows)), errors_429=total("errors_429"), tasks_with_429=sum((t.get("errors_429") or 0)>0 for t in rows), errors_other=total("errors_other"), observed_input_tokens=total("input_tokens"), observed_output_tokens=total("output_tokens"), responses=total("responses"), tools=total("tools"), cut_off=total("cut_off"), asset_sha256=digest, release_id=499775831, metrics_asset_id=954720007, checkpoint_asset_id=954720061, checkpoint_asset_sha256="d9efc541d6efc57d2c7f77b0e49bc55c9490be1e35bfefcea4c07d1383f85c20")
+          m["observed_total_tokens"] = m["observed_input_tokens"] + m["observed_output_tokens"] if m["observed_input_tokens"] is not None and m["observed_output_tokens"] is not None else None
+          m["last_progress"] = {"done":47,"total":100,"seen_unfinished":1,"unseen":52,"errors":0,"budget_exhausted":12,"elapsed_seconds":19444,"tasks_per_minute":0.15}
+          m["note"] = "Terminal aggregate from sanitized metrics, distinct from last progress. Missing usage remains unknown, not zero; no public accuracy inferred. Original partial job state preserved privately; no official ZIP or resume."
+          payload = {"message":"docs: record digest-verified R18 k01 partial benchmark aggregate","content":base64.b64encode((json.dumps(m,indent=2)+"\n").encode()).decode(),"branch":"main"}
+          req = urllib.request.Request("https://api.github.com/repos/lhaochen118-ship-it/VNPTAIC/contents/docs/results/b20261227-route-k01-r1-summary.json", data=json.dumps(payload).encode(),method="PUT",headers={"Authorization":"Bearer "+os.environ["VNPT_RESULT_WRITE_TOKEN"],"Accept":"application/vnd.github+json","Content-Type":"application/json"})
+          with urllib.request.urlopen(req,timeout=30) as response:
+              assert response.status == 201
+          print("PASS: verified R18 metrics summarized privately")
+          PY
