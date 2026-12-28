@@ -87,10 +87,7 @@ jobs:
           set -euo pipefail
           [[ -n "$REIMPLE_KAGGLE_ACCOUNTS" ]] || { echo "FAIL: authorized compute credentials missing"; exit 1; }
           if ! REIMPLE_CONTROL_SHA="$(git rev-parse HEAD)" node src/driver.mjs > "$RUNNER_TEMP/reimple-worker.log" 2>&1; then
-            grep -E '^COORDINATOR_FAILURE \{"stage":"[a-z-]+","reason":"[A-Z0-9_]+"\}
-          grep '^SCOPED_COMPUTE ' "$RUNNER_TEMP/reimple-worker.log" || true
-          echo "PASS: scoped compute writer"
- "$RUNNER_TEMP/reimple-worker.log" || true
+            grep -E '^COORDINATOR_FAILURE \{"stage":"[a-z-]+","reason":"[A-Z0-9_]+"\}$' "$RUNNER_TEMP/reimple-worker.log" || true
             if grep -q '"stage":"configuration"' "$RUNNER_TEMP/reimple-worker.log"; then
               node --input-type=module - <<'JS'
           import {credentials} from "./src/pool.mjs";
