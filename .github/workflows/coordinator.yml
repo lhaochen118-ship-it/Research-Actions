@@ -47,7 +47,8 @@ jobs:
             exit 1
           fi
       - name: Run existing peer writer
-        if: github.event_name != 'push' || !startsWith(github.event.head_commit.message, 'compute: ')
+        if: >-
+          github.event_name != 'push' || !startsWith(github.event.head_commit.message, 'compute: ')
         working-directory: ${{ runner.temp }}/reimple-control
         shell: bash
         env:
@@ -64,7 +65,8 @@ jobs:
           echo "PASS: peer writer"
 
       - name: Install pinned Kaggle CLI for scoped acceptance
-        if: github.event_name == 'push' && startsWith(github.event.head_commit.message, 'compute: ')
+        if: >-
+          github.event_name == 'push' && startsWith(github.event.head_commit.message, 'compute: ')
         working-directory: ${{ runner.temp }}/reimple-control
         shell: bash
         run: |
@@ -73,7 +75,8 @@ jobs:
           "$RUNNER_TEMP/ri-kaggle/bin/python" -m pip install -r requirements-kaggle.txt > "$RUNNER_TEMP/reimple-install.log" 2>&1 || { echo "FAIL: dependency install"; exit 1; }
           echo "$RUNNER_TEMP/ri-kaggle/bin" >> "$GITHUB_PATH"
       - name: Run scoped existing compute writer
-        if: github.event_name == 'push' && startsWith(github.event.head_commit.message, 'compute: ')
+        if: >-
+          github.event_name == 'push' && startsWith(github.event.head_commit.message, 'compute: ')
         working-directory: ${{ runner.temp }}/reimple-control
         shell: bash
         env:
