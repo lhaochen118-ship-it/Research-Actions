@@ -1,16 +1,15 @@
-# One scoped peer writer; manual or explicit main-push process selection.
-# No shared compute, scheduled runs, VNPT API keys or additional writers.
+# One scoped peer writer, invoked automatically by an authorized main-push process marker.
+# Shared-compute migration remains separate.
 name: ReImple coordinator
 on:
   push:
     branches: [main]
-    paths: ['requests/coordinator/peer-smoke-*.json', 'requests/coordinator/peer-run-*.json']
+    paths: ['requests/coordinator/peer-run-*.json']
   workflow_dispatch:
     inputs:
       process_id:
         description: Existing private peer process ID
         type: string
-        default: vnptaic-actions-smoke-20261227
         required: true
 permissions: {}
 concurrency:
@@ -20,7 +19,7 @@ concurrency:
 jobs:
   peer:
     if: >-
-      github.repository == 'lhaochen118-ship-it/Research-Actions' && github.ref == 'refs/heads/main' && github.run_attempt == 1 && (github.event_name != 'push' || github.event.head_commit.message != 'test: independently verify committed CPU smoke')
+      github.repository == 'lhaochen118-ship-it/Research-Actions' && github.ref == 'refs/heads/main' && github.run_attempt == 1
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -52,7 +51,7 @@ jobs:
         shell: bash
         env:
           PEER_PROCESS: >-
-            ${{ inputs.process_id || (startsWith(github.event.head_commit.message, 'peer: ') && github.event.head_commit.message) || 'vnptaic-actions-smoke-20261227' }}
+            ${{ inputs.process_id || (startsWith(github.event.head_commit.message, 'peer: ') && github.event.head_commit.message) || '' }}
           REIMPLE_GITHUB_TOKEN: ${{ secrets.REIMPLE_GITHUB_TOKEN }}
           REIMPLE_CLAUDE_FIRE_URL: ${{ secrets.REIMPLE_CLAUDE_FIRE_URL }}
           REIMPLE_CLAUDE_FIRE_TOKEN: ${{ secrets.REIMPLE_CLAUDE_FIRE_TOKEN }}
@@ -62,58 +61,3 @@ jobs:
           [[ "$PEER_PROCESS" =~ ^[a-z0-9][a-z0-9-]{2,79}$ ]] || { echo "FAIL: process scope"; exit 1; }
           REIMPLE_CONTROL_SHA="$(git rev-parse HEAD)" node cli/peer-writer.mjs "$PEER_PROCESS" > "$RUNNER_TEMP/reimple-worker.log" 2>&1 || { echo "FAIL: peer writer; inspect private state/receipts"; exit 1; }
           echo "PASS: peer writer"
-
-  verify_smoke:
-    if: >-
-      github.repository == 'lhaochen118-ship-it/Research-Actions' && github.ref == 'refs/heads/main' && github.run_attempt == 1 && github.event_name == 'push' && github.event.head_commit.message == 'test: independently verify committed CPU smoke'
-    runs-on: ubuntu-latest
-    timeout-minutes: 3
-    steps:
-      - name: Fetch the exact reviewed private source
-        env:
-          REIMPLE_GITHUB_TOKEN: ${{ secrets.REIMPLE_GITHUB_TOKEN }}
-        run: |
-          python3 - <<'PY'
-          import base64, hashlib, json, os, pathlib, urllib.request
-          try:
-              url = "https://api.github.com/repos/lhaochen118-ship-it/ReImple-Lab/contents/Actions-Smoke/runs/vnptaic-actions-smoke-20261227/peer/1/run.py?ref=d005d4ddc6aaeb390465203b948bee77a03568f3"
-              req = urllib.request.Request(url, headers={"Authorization": "Bearer " + os.environ["REIMPLE_GITHUB_TOKEN"], "Accept": "application/vnd.github+json"})
-              with urllib.request.urlopen(req, timeout=20) as response:
-                  data = base64.b64decode(json.load(response)["content"])
-              if hashlib.sha256(data).hexdigest() != "e954d576939e37b0cdca0f8412fc57b7ba09eea9ebfaa0cc09bfd8be2759a5fc":
-                  raise ValueError("digest")
-              path = pathlib.Path(os.environ["RUNNER_TEMP"]) / "peer-smoke.py"
-              path.write_bytes(data)
-              path.chmod(0o600)
-          except Exception:
-              raise SystemExit("FAIL: private source retrieval or digest")
-          print("PASS: pinned source digest")
-          PY
-      - name: Execute reviewed code and independent reference checks without credentials
-        run: |
-          set -euo pipefail
-          log="$RUNNER_TEMP/peer-smoke.log"
-          trap 'rm -f "$log" "$RUNNER_TEMP/peer-smoke.py"' EXIT
-          python3 -I "$RUNNER_TEMP/peer-smoke.py" > "$log" 2>&1 || { echo "FAIL: worker tests"; exit 1; }
-          python3 -I - "$RUNNER_TEMP/peer-smoke.py" "$log" <<'PY'
-          import pathlib, random, re, runpy, sys
-          log = pathlib.Path(sys.argv[2]).read_text()
-          if not re.search(r"Ran 11 tests", log):
-              raise SystemExit("FAIL: expected worker test count")
-          fn = runpy.run_path(sys.argv[1])["interval_union_length"]
-          rng = random.Random(20261228)
-          for _ in range(4096):
-              intervals = [(a := rng.randint(-40, 40), a + rng.randint(0, 20)) for _ in range(rng.randrange(15))]
-              expected = len({v for a, b in intervals for v in range(a, b)})
-              if fn(intervals) != expected:
-                  raise SystemExit("FAIL: independent reference")
-          if fn([(-10**12, 1), (0, 10**12)]) != 2 * 10**12:
-              raise SystemExit("FAIL: large endpoints")
-          try:
-              fn([(2, 1)])
-          except ValueError:
-              pass
-          else:
-              raise SystemExit("FAIL: reversed interval")
-          print("PASS: 11 worker tests; 4096 independent random cases; 2 independent edge cases")
-          PY
