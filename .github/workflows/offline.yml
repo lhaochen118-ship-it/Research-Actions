@@ -14,15 +14,16 @@ jobs:
       - name: Verify hosted CPU runner
         run: |
           python3 -c 'assert sum(range(101)) == 5050; print("PASS: hosted CPU runner")'
-      - name: Check readiness for the existing peer workflow
+      - name: Check readiness for existing coordination
         env:
           REIMPLE_GITHUB_TOKEN: ${{ secrets.REIMPLE_GITHUB_TOKEN }}
           REIMPLE_CLAUDE_FIRE_URL: ${{ secrets.REIMPLE_CLAUDE_FIRE_URL || vars.REIMPLE_CLAUDE_FIRE_URL }}
           REIMPLE_CLAUDE_FIRE_TOKEN: ${{ secrets.REIMPLE_CLAUDE_FIRE_TOKEN }}
+          REIMPLE_KAGGLE_ACCOUNTS: ${{ secrets.REIMPLE_KAGGLE_ACCOUNTS }}
         run: |
           python3 - <<'PY'
           import os
-          for name in ("REIMPLE_GITHUB_TOKEN", "REIMPLE_CLAUDE_FIRE_URL", "REIMPLE_CLAUDE_FIRE_TOKEN"):
+          for name in ("REIMPLE_GITHUB_TOKEN", "REIMPLE_CLAUDE_FIRE_URL", "REIMPLE_CLAUDE_FIRE_TOKEN", "REIMPLE_KAGGLE_ACCOUNTS"):
               print(name + ": " + ("CONFIGURED" if os.environ.get(name) else "MISSING"))
           PY
   offline:
@@ -41,6 +42,7 @@ jobs:
           set -euo pipefail
           # Only a reviewed main-branch push can select another immutable source SHA.
           if [[ "$REGRESSION_REQUEST" =~ ^regression:\ ([a-f0-9]{40})$ ]]; then
+            PRIVATE_SOURCE_REPO="lhaochen118-ship-it/ReImple"
             PRIVATE_SOURCE_SHA="${BASH_REMATCH[1]}"
           elif [[ "$REGRESSION_REQUEST" =~ ^vnpt-regression:\ ([a-f0-9]{40})$ ]]; then
             PRIVATE_SOURCE_REPO="lhaochen118-ship-it/VNPTAIC"
@@ -86,14 +88,15 @@ jobs:
               print("PASS: Python tests", count)
           PY
           elif [ -f src/driver.mjs ] && [ -f tests/pool.test.mjs ]; then
+            status=0
             (
               for f in src/*.mjs cli/*.mjs acceptance/*.mjs tests/*.mjs tests/*/*.mjs; do
                 [ ! -f "$f" ] || node --check "$f" || exit 1
               done
               node --test --test-reporter=tap tests/*.test.mjs tests/e2e/*.test.mjs
-            ) > "$tmp/test.log" 2>&1 || {
-              # Emit numerical TAP positions and totals only, never private test names or messages.
-              python3 - "$tmp/test.log" <<'PY'
+            ) > "$tmp/test.log" 2>&1 || status=$?
+            # Emit numerical TAP positions and totals only, never private test names or messages.
+            python3 - "$tmp/test.log" <<'PY'
           import re, sys
           from pathlib import Path
           for line in Path(sys.argv[1]).read_text(errors="replace").splitlines():
@@ -104,9 +107,7 @@ jobs:
               if m:
                   print("Test count:", m.group(1), m.group(2))
           PY
-              echo "FAIL: Node regression"
-              exit 1
-            }
+            [ "$status" = 0 ] || { echo "FAIL: Node regression"; exit 1; }
           else
             echo "FAIL: no supported fixed regression suite"
             exit 1
