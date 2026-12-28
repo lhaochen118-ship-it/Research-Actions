@@ -11,7 +11,7 @@ If the source variables are not configured, an offline push runs only the public
 
 - Scoped peer coordination: an authorized GPT controller commits its immutable request to private ReImple, then pushes a unique `requests/coordinator/peer-run-*.json` marker here with commit message `peer: <process_id>`. The existing coordinator starts automatically; no manual Run workflow is required. The peer route has live CPU/Claude evidence; the shared Kaggle driver remains a staged migration, not an active writer.
 - VNPT benchmark: the existing workflow runs approved configurations and stores original outputs and metrics privately. Do not expose keys, raw research data or competition submissions here.
-- Idea/review cycles: the assigned GPT Chat or GPT Work uses its supported runtime continuation approximately 15 minutes after each completed checkpoint, as required by ReGuide §1.2 and ReImple AGENTS. GitHub Actions handles authorized delegated execution; it does not impersonate the idea model or provide a competing periodic idea scheduler.
+- Idea/review cycles: the assigned GPT Chat or GPT Work uses its supported runtime continuation as required by the single [ReImple operating contract](https://github.com/lhaochen118-ship-it/ReImple/blob/main/AGENTS.md#mandatory-research-cycle-operator-directive-28-dec-2026). GitHub Actions handles authorized delegated execution; it does not impersonate the idea model or provide a competing periodic idea scheduler.
 
 Do not copy private histories here. Private peer/research triggers are paused for the current cutover; preserve single-writer ownership.
 
