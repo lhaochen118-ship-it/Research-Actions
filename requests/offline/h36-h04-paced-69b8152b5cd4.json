@@ -4,5 +4,7 @@
   "previous_recovery": "2b08df443c5d212f3286c8d0fc4a73fd5b7bb139",
   "workflow_fix": "1336cbf37246b55115a3aedf80550ab4503ee92f",
   "environment_fix": "e05c305965a6f2af4eff8ea757d31455c0c34795",
-  "setup_failed_run": 52543380048
+  "setup_failed_run": 52543380048,
+  "diagnostic_fix": "c9efb0a017a00b8d8d1a7f69d3379ffc51dfc2a3",
+  "summary_failed_run": 52544098054
 }
