@@ -6,5 +6,7 @@
   "environment_fix": "e05c305965a6f2af4eff8ea757d31455c0c34795",
   "setup_failed_run": 52543380048,
   "diagnostic_fix": "c9efb0a017a00b8d8d1a7f69d3379ffc51dfc2a3",
-  "summary_failed_run": 52544098054
+  "summary_failed_run": 52544098054,
+  "count_fix": "09ef23e32199a1b03badf221fd99fb33a837d5d8",
+  "diagnostic_failed_run": 52566611783
 }
