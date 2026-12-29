@@ -95,22 +95,38 @@ jobs:
               exit 1
             fi
             status=0
-            env -i HOME="$tmp" PATH="$tmp/venv/bin:/usr/bin:/bin" HARBOR_TELEMETRY=0 PYTHONNOUSERSITE=1 "$tmp/venv/bin/python" -B - > "$tmp/test.log" 2>&1 <<'PY' || status=$?
-          import pathlib, sys, unittest
-          sys.path.insert(0, str(pathlib.Path("tests").resolve()))
-          # Same common/variant scope as the existing independent H36 review.
-          names = sorted(p.stem for p in pathlib.Path("tests").glob("test_*.py")
-                         if p.name not in {"test_authz_fixture.py", "test_benchmark.py"})
-          if not {"test_agent", "test_c0", "test_deadline", "test_harbor_interface"} <= set(names) or len(names) <= 4:
-              sys.exit("missing common or variant tests")
-          result = unittest.TextTestRunner(verbosity=1).run(unittest.defaultTestLoader.loadTestsFromNames(names))
-          failures, errors, skipped = len(result.failures), len(result.errors), len(result.skipped)
-          xfail, xpass = len(result.expectedFailures), len(result.unexpectedSuccesses)
-          passed = result.testsRun - failures - errors - skipped - xfail - xpass
-          print("H36_TEST_SUMMARY", result.testsRun, passed, skipped, failures, errors, xfail, xpass)
+            env -i HOME="$tmp" PATH="$tmp/venv/bin:/usr/bin:/bin" HARBOR_TELEMETRY=0 PYTHONNOUSERSITE=1 "$tmp/venv/bin/python" -B -u - "$tmp/h36-summary.txt" > "$tmp/test.log" 2>&1 <<'PY' || status=$?
+          import pathlib, re, sys, unittest
+          summary = pathlib.Path(sys.argv[1])
+          stage = "discovery"
+          try:
+              sys.path.insert(0, str(pathlib.Path("tests").resolve()))
+              names = sorted(p.stem for p in pathlib.Path("tests").glob("test_*.py")
+                             if p.name not in {"test_authz_fixture.py", "test_benchmark.py"})
+              if not {"test_agent", "test_c0", "test_deadline", "test_harbor_interface"} <= set(names) or len(names) <= 4:
+                  raise RuntimeError("missing common or variant tests")
+              stage = "load"
+              suite = unittest.defaultTestLoader.loadTestsFromNames(names)
+              stage = "run"
+              result = unittest.TextTestRunner(verbosity=1).run(suite)
+              failures, errors, skipped = len(result.failures), len(result.errors), len(result.skipped)
+              xfail, xpass = len(result.expectedFailures), len(result.unexpectedSuccesses)
+              passed = result.testsRun - failures - errors - skipped - xfail - xpass
+              counts = (result.testsRun, passed, skipped, failures, errors, xfail, xpass)
+              summary.write_text("H36_TEST_SUMMARY " + " ".join(map(str, counts)) + "\n")
+          except BaseException as error:
+              kind = type(error).__name__
+              if not re.fullmatch(r"[A-Za-z_][A-Za-z_0-9]{0,63}", kind):
+                  kind = "Unknown"
+              summary.write_text("H36_TEST_BLOCKER " + stage + " " + kind + "\n")
+              raise
           sys.exit(not result.wasSuccessful() or result.testsRun == 0)
           PY
-            grep -E '^H36_TEST_SUMMARY( [0-9]+){7}$' "$tmp/test.log" || { echo "FAIL: H36 test summary missing"; exit 1; }
+            if [ -f "$tmp/h36-summary.txt" ]; then
+              grep -E '^(H36_TEST_SUMMARY( [0-9]+){7}|H36_TEST_BLOCKER (discovery|load|run) [A-Za-z_][A-Za-z_0-9]{0,63})$' "$tmp/h36-summary.txt" || true
+            fi
+            printf 'H36_TEST_PROCESS_EXIT %s\n' "$status"
+            grep -qE '^H36_TEST_SUMMARY( [0-9]+){7}$' "$tmp/h36-summary.txt" || { echo "FAIL: H36 test summary missing"; exit 1; }
             [ "$status" = 0 ] || { echo "FAIL: H36 paced regression"; exit 1; }
           elif [ -f tests/test_agent.py ]; then
             python3 -B -m unittest discover -s tests -p test_agent.py -v > "$tmp/test.log" 2>&1 || { echo "FAIL: Python regression"; exit 1; }
