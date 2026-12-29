@@ -1,0 +1,11 @@
+{
+  "campaign": "Minhdev5-20261229",
+  "check": "presence_only",
+  "keys": [
+    19,
+    20,
+    21,
+    22
+  ],
+  "model_calls": 0
+}
