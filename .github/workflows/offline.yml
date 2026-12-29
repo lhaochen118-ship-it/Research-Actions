@@ -8,7 +8,8 @@ permissions: {}
 jobs:
   offline:
     if: github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
+    runs-on: >-
+      ${{ startsWith(github.event.head_commit.message || '', 'vnpt-h36-regression: ') && 'ubuntu-24.04' || 'ubuntu-latest' }}
     timeout-minutes: >-
       ${{ startsWith(github.event.head_commit.message || '', 'vnpt-h36-regression: ') && 20 || 10 }}
     steps:
@@ -65,8 +66,8 @@ jobs:
           cd "$tmp/source"
           if [ "$H36_FULL" = 1 ]; then
             # Exact pinned environment used by the kit; the checkout credential is already removed.
-            if ! (python3.12 -m venv "$tmp/venv" &&
-                  "$tmp/venv/bin/python" -m pip install --disable-pip-version-check --require-hashes --only-binary=:all: -r scripts/requirements.txt) > "$tmp/install.log" 2>&1; then
+            python3.12 -m venv "$tmp/venv" > "$tmp/venv.log" 2>&1 || { echo "FAIL: Python 3.12 venv"; exit 1; }
+            if ! "$tmp/venv/bin/python" -m pip install --disable-pip-version-check --require-hashes --only-binary=:all: -r scripts/requirements.txt > "$tmp/install.log" 2>&1; then
               echo "FAIL: pinned H36 offline dependencies"
               exit 1
             fi
