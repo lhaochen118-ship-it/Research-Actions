@@ -86,43 +86,7 @@ jobs:
           print("H36_TEST_SUMMARY", result.testsRun, passed, skipped, failures, errors, xfail, xpass)
           sys.exit(not result.wasSuccessful() or result.testsRun == 0)
           PY
-            grep -E '^H36_TEST_SUMMARY( [0-9]+){7}
-            python3 -B -m unittest discover -s tests -p test_agent.py -v > "$tmp/test.log" 2>&1 || { echo "FAIL: Python regression"; exit 1; }
-            if [ -f tests/test_deadline.py ]; then
-              python3 -B -m unittest discover -s tests -p test_deadline.py -v >> "$tmp/test.log" 2>&1 || { echo "FAIL: deadline regression"; exit 1; }
-            fi
-            python3 - "$tmp/test.log" <<'PY'
-          import pathlib, re, sys
-          for count in re.findall(r"(?m)^Ran (\d+) tests? in ", pathlib.Path(sys.argv[1]).read_text()):
-              print("PASS: Python tests", count)
-          PY
-          elif [ -f src/driver.mjs ] && [ -f tests/pool.test.mjs ]; then
-            status=0
-            (
-              for f in src/*.mjs cli/*.mjs acceptance/*.mjs tests/*.mjs tests/*/*.mjs; do
-                [ ! -f "$f" ] || node --check "$f" || exit 1
-              done
-              node --test --test-reporter=tap tests/*.test.mjs tests/e2e/*.test.mjs
-            ) > "$tmp/test.log" 2>&1 || status=$?
-            # Emit numerical TAP positions and totals only, never private test names or messages.
-            python3 - "$tmp/test.log" <<'PY'
-          import re, sys
-          from pathlib import Path
-          for line in Path(sys.argv[1]).read_text(errors="replace").splitlines():
-              m = re.match(r"^not ok (\d+)\b", line)
-              if m:
-                  print("Failed test ordinal:", m.group(1))
-              m = re.fullmatch(r"# (tests|pass|fail|cancelled|skipped|todo) (\d+)", line)
-              if m:
-                  print("Test count:", m.group(1), m.group(2))
-          PY
-            [ "$status" = 0 ] || { echo "FAIL: Node regression"; exit 1; }
-          else
-            echo "FAIL: no supported fixed regression suite"
-            exit 1
-          fi
-          echo "PASS: pinned offline regression"
- "$tmp/test.log" || { echo "FAIL: H36 test summary missing"; exit 1; }
+            grep -E '^H36_TEST_SUMMARY( [0-9]+){7}$' "$tmp/test.log" || { echo "FAIL: H36 test summary missing"; exit 1; }
             [ "$status" = 0 ] || { echo "FAIL: H36 paced regression"; exit 1; }
           elif [ -f tests/test_agent.py ]; then
             python3 -B -m unittest discover -s tests -p test_agent.py -v > "$tmp/test.log" 2>&1 || { echo "FAIL: Python regression"; exit 1; }
