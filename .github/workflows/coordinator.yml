@@ -55,8 +55,8 @@ jobs:
           PEER_PROCESS: >-
             ${{ inputs.process_id || (startsWith(github.event.head_commit.message, 'peer: ') && github.event.head_commit.message) || '' }}
           REIMPLE_GITHUB_TOKEN: ${{ secrets.REIMPLE_GITHUB_TOKEN }}
-          REIMPLE_CLAUDE_FIRE_URL: ${{ secrets.REIMPLE_CLAUDE_FIRE_URL }}
-          REIMPLE_CLAUDE_FIRE_TOKEN: ${{ secrets.REIMPLE_CLAUDE_FIRE_TOKEN }}
+          REIMPLE_CLAUDE_FIRE_URL: ${{ secrets.REIMPLE_CLAUDE_FIRE_URL_2 }}
+          REIMPLE_CLAUDE_FIRE_TOKEN: ${{ secrets.REIMPLE_CLAUDE_FIRE_TOKEN_2 }}
         run: |
           set -euo pipefail
           PEER_PROCESS="${PEER_PROCESS#peer: }"
