@@ -9,7 +9,8 @@ jobs:
   offline:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    timeout-minutes: ${{ startsWith(github.event.head_commit.message || '', 'vnpt-h36-regression: ') && 20 || 10 }}
+    timeout-minutes: >-
+      ${{ startsWith(github.event.head_commit.message || '', 'vnpt-h36-regression: ') && 20 || 10 }}
     steps:
       - name: Run pinned source regression
         shell: bash
