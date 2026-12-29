@@ -104,7 +104,8 @@ jobs:
           key, lane = c["key_index"], c["lane"]
           assert type(key) is int and key == int(os.environ["QUEUE_KEY"])
           assert re.fullmatch("[a-f0-9]{40}", c["source_sha"])
-          assert c["reasoning"] == "off" and type(c["concurrency"]) is int
+          reasoning = c["reasoning"]
+          assert type(c["concurrency"]) is int
           model = c["model"]
           args = "--ak model=" + model
           agent = "harness.agent:Agent"
@@ -123,8 +124,24 @@ jobs:
               agent = slot["entrypoint"]
               assert agent == f"harness.{name[1]}:Agent"
               assert not route and c["concurrency"] == 1
+              assert model in ('flash', 'swift', 'pro')
+              profile = slot['config']
+              assert profile['model'] == 'vnptai-hackathon-2026/v-' + model
+              assert type(profile['concurrency']) is int and profile['concurrency'] == 1
+              if model in ('flash', 'swift'):
+                  assert reasoning in ('off', 'on')
+                  assert profile.get('chat_template_kwargs') == {'enable_thinking': reasoning == 'on'}
+                  assert profile.get('reasoning_effort') is None
+                  if reasoning == 'on':
+                      args += ' --ak thinking=true'
+              else:
+                  assert reasoning in ('off', 'low', 'medium', 'xhigh')
+                  assert profile.get('chat_template_kwargs') in (None, {})
+                  assert profile.get('reasoning_effort') == (None if reasoning == 'off' else reasoning)
+                  if reasoning != 'off':
+                      args += ' --ak effort=' + reasoning
           else:
-              assert key == 1 and lane == "A"
+              assert key == 1 and lane == "A" and reasoning == "off"
           if route:
               assert set(route) == {"strong", "threshold", "on_correction"}
               strong, after, correction = route["strong"], route["threshold"], route["on_correction"]
@@ -132,10 +149,10 @@ jobs:
               assert type(after) is int and after in (2, 5, 8) and type(correction) is bool
               args += f" --ak strong={strong} --ak threshold={after} --ak on_correction={str(correction).lower()}"
               model += f">{strong}@{after}" + "+correction" * correction
-          else:
+          elif not i.startswith("h36-"):
               assert model == "swift" and c["concurrency"] in (1, 4, 8)
           with open(os.environ["GITHUB_ENV"], "a") as out:
-              for k,v in {"EXPERIMENT_ID":i,"SOURCE_SHA":c["source_sha"],"TASK_SCOPE":"tasks/public","LANE":lane,"KEY_INDEX":str(key),"MODEL":model,"REASONING":"off","AGENT_ARGS":args,"AGENT_IMPORT_PATH":agent,"TRIAL_CONCURRENCY":str(c["concurrency"])}.items():
+              for k,v in {"EXPERIMENT_ID":i,"SOURCE_SHA":c["source_sha"],"TASK_SCOPE":"tasks/public","LANE":lane,"KEY_INDEX":str(key),"MODEL":model,"REASONING":reasoning,"AGENT_ARGS":args,"AGENT_IMPORT_PATH":agent,"TRIAL_CONCURRENCY":str(c["concurrency"])}.items():
                   print(f"{k}={v}", file=out)
           Path(".source-sha").write_text(c["source_sha"])
           PY
