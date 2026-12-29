@@ -16,7 +16,9 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 360
     concurrency:
-      group: benchmark-key-1
+      # Only the approved Key02 pilot may overlap the existing Key01 job.
+      group: >-
+        ${{ (inputs.batch_id == 'h36-h10-k02-r1' || (github.event_name == 'push' && github.event.head_commit.message == 'vnpt: h36-h10-k02-r1')) && 'benchmark-key-2' || 'benchmark-key-1' }}
       queue: max
       cancel-in-progress: false
     env:
