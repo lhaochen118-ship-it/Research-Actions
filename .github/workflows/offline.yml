@@ -108,10 +108,16 @@ jobs:
               stage = "load"
               suite = unittest.defaultTestLoader.loadTestsFromNames(names)
               stage = "run"
-              result = unittest.TextTestRunner(verbosity=1).run(suite)
+              class CountedResult(unittest.TextTestResult):
+                  passed = 0
+                  def addSuccess(self, test):
+                      self.passed += 1
+                      super().addSuccess(test)
+              result = unittest.TextTestRunner(verbosity=1, resultclass=CountedResult).run(suite)
               failures, errors, skipped = len(result.failures), len(result.errors), len(result.skipped)
               xfail, xpass = len(result.expectedFailures), len(result.unexpectedSuccesses)
-              passed = result.testsRun - failures - errors - skipped - xfail - xpass
+              # unittest failure/error/skip events can include several subtests per test.
+              passed = result.passed
               counts = (result.testsRun, passed, skipped, failures, errors, xfail, xpass)
               summary.write_text("H36_TEST_SUMMARY " + " ".join(map(str, counts)) + "\n")
           except BaseException as error:
