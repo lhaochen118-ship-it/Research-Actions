@@ -6,8 +6,31 @@ on:
     paths: ['.github/workflows/offline.yml', 'requests/offline/*.json']
 permissions: {}
 jobs:
+  minhdev5-key-preflight:
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push' && github.event.head_commit.message == 'minhdev5-key-preflight'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - name: Check spare key presence without model calls
+        shell: bash
+        env:
+          KEY_19: ${{ secrets.VNPT_API_KEY_19 != '' }}
+          KEY_20: ${{ secrets.VNPT_API_KEY_20 != '' }}
+          KEY_21: ${{ secrets.VNPT_API_KEY_21 != '' }}
+          KEY_22: ${{ secrets.VNPT_API_KEY_22 != '' }}
+        run: |
+          set -euo pipefail
+          for n in 19 20 21 22; do
+            name="KEY_$n"
+            case "${!name}" in
+              true) echo "VNPT_API_KEY_$n: CONFIGURED" ;;
+              false) echo "VNPT_API_KEY_$n: MISSING" ;;
+              *) echo "FAIL: invalid presence result"; exit 1 ;;
+            esac
+          done
+          echo "PASS: presence only; no VNPT request, no quota claim"
   offline:
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && !(github.event_name == 'push' && github.event.head_commit.message == 'minhdev5-key-preflight')
     runs-on: >-
       ${{ startsWith(github.event.head_commit.message || '', 'vnpt-h36-regression: ') && 'ubuntu-24.04' || 'ubuntu-latest' }}
     timeout-minutes: >-
