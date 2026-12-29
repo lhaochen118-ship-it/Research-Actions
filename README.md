@@ -2,6 +2,8 @@
 
 Execution host for the authorized research software CI, scoped coordination and VNPT benchmark. Private source, requests, evidence and credentials stay in their authorized repositories.
 
+The default Scheduled Claude destination for new peer dispatches is configured in `coordinator.yml`: repository secrets `REIMPLE_CLAUDE_FIRE_URL_2` and `REIMPLE_CLAUDE_FIRE_TOKEN_2` are mapped to the existing runtime environment names `REIMPLE_CLAUDE_FIRE_URL` and `REIMPLE_CLAUDE_FIRE_TOKEN`. The original secret pair remains untouched and is not a fallback; use it only on explicit operator instruction. Existing sessions, immutable dispatches and receipts are not migrated or replayed. Never print either secret. Verify the new destination on the next legitimate dispatch, not by duplicating a task.
+
 ## Automatic entrypoints
 
 | Purpose | Unique marker on main | Commit message |
