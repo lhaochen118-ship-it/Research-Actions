@@ -9,7 +9,7 @@ jobs:
   offline:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: ${{ startsWith(github.event.head_commit.message || '', 'vnpt-h36-regression: ') && 20 || 10 }}
     steps:
       - name: Run pinned source regression
         shell: bash
@@ -21,7 +21,12 @@ jobs:
         run: |
           set -euo pipefail
           # Only a reviewed main-branch push can select another immutable source SHA.
-          if [[ "$REGRESSION_REQUEST" =~ ^regression:\ ([a-f0-9]{40})$ ]]; then
+          H36_FULL=0
+          if [[ "$REGRESSION_REQUEST" =~ ^vnpt-h36-regression:\ ([a-f0-9]{40})$ ]]; then
+            PRIVATE_SOURCE_REPO="lhaochen118-ship-it/VNPTAIC"
+            PRIVATE_SOURCE_SHA="${BASH_REMATCH[1]}"
+            H36_FULL=1
+          elif [[ "$REGRESSION_REQUEST" =~ ^regression:\ ([a-f0-9]{40})$ ]]; then
             PRIVATE_SOURCE_REPO="lhaochen118-ship-it/ReImple"
             PRIVATE_SOURCE_SHA="${BASH_REMATCH[1]}"
           elif [[ "$REGRESSION_REQUEST" =~ ^vnpt-regression:\ ([a-f0-9]{40})$ ]]; then
@@ -57,7 +62,68 @@ jobs:
           unset PRIVATE_SOURCE_READ_TOKEN
           rm -f "$tmp/askpass" "$tmp/checkout.log"
           cd "$tmp/source"
-          if [ -f tests/test_agent.py ]; then
+          if [ "$H36_FULL" = 1 ]; then
+            # Exact pinned environment used by the kit; the checkout credential is already removed.
+            if ! (python3.12 -m venv "$tmp/venv" &&
+                  "$tmp/venv/bin/python" -m pip install --disable-pip-version-check --require-hashes --only-binary=:all: -r scripts/requirements.txt) > "$tmp/install.log" 2>&1; then
+              echo "FAIL: pinned H36 offline dependencies"
+              exit 1
+            fi
+            status=0
+            env -i HOME="$tmp" PATH="$tmp/venv/bin:/usr/bin:/bin" HARBOR_TELEMETRY=0 PYTHONNOUSERSITE=1 "$tmp/venv/bin/python" -B - > "$tmp/test.log" 2>&1 <<'PY' || status=$?
+          import pathlib, sys, unittest
+          sys.path.insert(0, str(pathlib.Path("tests").resolve()))
+          # Same common/variant scope as the existing independent H36 review.
+          names = sorted(p.stem for p in pathlib.Path("tests").glob("test_*.py")
+                         if p.name not in {"test_authz_fixture.py", "test_benchmark.py"})
+          if not {"test_agent", "test_c0", "test_deadline", "test_harbor_interface"} <= set(names) or len(names) <= 4:
+              sys.exit("missing common or variant tests")
+          result = unittest.TextTestRunner(verbosity=1).run(unittest.defaultTestLoader.loadTestsFromNames(names))
+          failures, errors, skipped = len(result.failures), len(result.errors), len(result.skipped)
+          xfail, xpass = len(result.expectedFailures), len(result.unexpectedSuccesses)
+          passed = result.testsRun - failures - errors - skipped - xfail - xpass
+          print("H36_TEST_SUMMARY", result.testsRun, passed, skipped, failures, errors, xfail, xpass)
+          sys.exit(not result.wasSuccessful() or result.testsRun == 0)
+          PY
+            grep -E '^H36_TEST_SUMMARY( [0-9]+){7}
+            python3 -B -m unittest discover -s tests -p test_agent.py -v > "$tmp/test.log" 2>&1 || { echo "FAIL: Python regression"; exit 1; }
+            if [ -f tests/test_deadline.py ]; then
+              python3 -B -m unittest discover -s tests -p test_deadline.py -v >> "$tmp/test.log" 2>&1 || { echo "FAIL: deadline regression"; exit 1; }
+            fi
+            python3 - "$tmp/test.log" <<'PY'
+          import pathlib, re, sys
+          for count in re.findall(r"(?m)^Ran (\d+) tests? in ", pathlib.Path(sys.argv[1]).read_text()):
+              print("PASS: Python tests", count)
+          PY
+          elif [ -f src/driver.mjs ] && [ -f tests/pool.test.mjs ]; then
+            status=0
+            (
+              for f in src/*.mjs cli/*.mjs acceptance/*.mjs tests/*.mjs tests/*/*.mjs; do
+                [ ! -f "$f" ] || node --check "$f" || exit 1
+              done
+              node --test --test-reporter=tap tests/*.test.mjs tests/e2e/*.test.mjs
+            ) > "$tmp/test.log" 2>&1 || status=$?
+            # Emit numerical TAP positions and totals only, never private test names or messages.
+            python3 - "$tmp/test.log" <<'PY'
+          import re, sys
+          from pathlib import Path
+          for line in Path(sys.argv[1]).read_text(errors="replace").splitlines():
+              m = re.match(r"^not ok (\d+)\b", line)
+              if m:
+                  print("Failed test ordinal:", m.group(1))
+              m = re.fullmatch(r"# (tests|pass|fail|cancelled|skipped|todo) (\d+)", line)
+              if m:
+                  print("Test count:", m.group(1), m.group(2))
+          PY
+            [ "$status" = 0 ] || { echo "FAIL: Node regression"; exit 1; }
+          else
+            echo "FAIL: no supported fixed regression suite"
+            exit 1
+          fi
+          echo "PASS: pinned offline regression"
+ "$tmp/test.log" || { echo "FAIL: H36 test summary missing"; exit 1; }
+            [ "$status" = 0 ] || { echo "FAIL: H36 paced regression"; exit 1; }
+          elif [ -f tests/test_agent.py ]; then
             python3 -B -m unittest discover -s tests -p test_agent.py -v > "$tmp/test.log" 2>&1 || { echo "FAIL: Python regression"; exit 1; }
             if [ -f tests/test_deadline.py ]; then
               python3 -B -m unittest discover -s tests -p test_deadline.py -v >> "$tmp/test.log" 2>&1 || { echo "FAIL: deadline regression"; exit 1; }
