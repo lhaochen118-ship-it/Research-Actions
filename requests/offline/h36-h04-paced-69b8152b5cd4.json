@@ -2,5 +2,7 @@
   "source_sha": "69b8152b5cd449af9247d20f94b7993c48510c84",
   "recovery_of": "a6082bb649d84fc9d825782bef8fb4e7353048e7",
   "previous_recovery": "2b08df443c5d212f3286c8d0fc4a73fd5b7bb139",
-  "workflow_fix": "1336cbf37246b55115a3aedf80550ab4503ee92f"
+  "workflow_fix": "1336cbf37246b55115a3aedf80550ab4503ee92f",
+  "environment_fix": "e05c305965a6f2af4eff8ea757d31455c0c34795",
+  "setup_failed_run": 52543380048
 }
