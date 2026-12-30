@@ -6,6 +6,82 @@ on:
     paths: ['.github/workflows/offline.yml', 'requests/offline/*.json']
 permissions: {}
 jobs:
+  h36-pack-existing:
+    if: >-
+      github.ref == 'refs/heads/main' && github.event_name == 'push' &&
+      github.event.head_commit.message == 'vnpt-h36-pack: 72824269f083dc64365e104b86019e9f79af8904'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Fetch pinned collector and exact BTC kit
+        env:
+          PRIVATE_SOURCE_READ_TOKEN: ${{ secrets.PRIVATE_SOURCE_READ_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          work="$RUNNER_TEMP/h36-pack"
+          mkdir -p "$work/source"
+          trap 'rm -rf "$work/source" "$work/askpass" "$work/kit.zip"' EXIT
+          cat > "$work/askpass" <<'SH'
+          #!/bin/sh
+          case "$1" in
+            *Username*) printf '%s\n' x-access-token ;;
+            *Password*) printf '%s\n' "$PRIVATE_SOURCE_READ_TOKEN" ;;
+            *) exit 1 ;;
+          esac
+          SH
+          chmod 700 "$work/askpass"
+          if ! (
+            export GIT_ASKPASS="$work/askpass" GIT_TERMINAL_PROMPT=0
+            cd "$work/source"
+            git init -q
+            git remote add origin https://github.com/lhaochen118-ship-it/VNPTAIC.git
+            git fetch -q --no-tags --depth=1 origin 72824269f083dc64365e104b86019e9f79af8904 f960d12341d721a1c7955d53ebe0d84df2f5b477
+            git show 72824269f083dc64365e104b86019e9f79af8904:scripts/pack_existing_h36.py > "$work/collect.py"
+            git show 72824269f083dc64365e104b86019e9f79af8904:docs/research/H36/campaign-results.json > "$work/campaign.json"
+            git show f960d12341d721a1c7955d53ebe0d84df2f5b477:vnptai-track2-kit-public-100.zip > "$work/kit.zip"
+          ) > "$work/fetch.log" 2>&1; then
+            echo 'FAIL: pinned pack inputs'; exit 1
+          fi
+          unset PRIVATE_SOURCE_READ_TOKEN
+          rm -rf "$work/source" "$work/askpass" "$work/fetch.log"
+          echo "325980dc8ddaaf4cbecec05763d5c6d982659174d1bac2d5c204ed1e8bf34b9a  $work/kit.zip" | sha256sum --check --status
+          python3.12 -I -m zipfile -e "$work/kit.zip" "$work"
+          python3.12 -m venv "$work/venv"
+          "$work/venv/bin/python" -m pip install --disable-pip-version-check "$work/kit" > "$work/install.log" 2>&1 || { echo 'FAIL: official kit install'; exit 1; }
+          "$work/venv/bin/python" -m py_compile "$work/collect.py"
+          "$work/venv/bin/track2" submit pack --help > /dev/null
+          echo 'PASS: exact BTC kit and collector ready; no model call'
+      - name: Verify original archives and pack privately
+        working-directory: ${{ runner.temp }}/h36-pack/kit
+        env:
+          VNPT_RESULT_WRITE_TOKEN: ${{ secrets.VNPT_RESULT_WRITE_TOKEN }}
+          VNPT_KEY_1: ${{ secrets.VNPT_API_KEY_1 }}
+          VNPT_KEY_5: ${{ secrets.VNPT_API_KEY_5 }}
+          VNPT_KEY_6: ${{ secrets.VNPT_API_KEY_6 }}
+          VNPT_KEY_7: ${{ secrets.VNPT_API_KEY_7 }}
+          VNPT_KEY_8: ${{ secrets.VNPT_API_KEY_8 }}
+          VNPT_KEY_9: ${{ secrets.VNPT_API_KEY_9 }}
+          VNPT_KEY_10: ${{ secrets.VNPT_API_KEY_10 }}
+          VNPT_KEY_11: ${{ secrets.VNPT_API_KEY_11 }}
+          VNPT_KEY_12: ${{ secrets.VNPT_API_KEY_12 }}
+          VNPT_KEY_13: ${{ secrets.VNPT_API_KEY_13 }}
+          VNPT_KEY_14: ${{ secrets.VNPT_API_KEY_14 }}
+          VNPT_KEY_15: ${{ secrets.VNPT_API_KEY_15 }}
+          VNPT_KEY_17: ${{ secrets.VNPT_API_KEY_17 }}
+          VNPT_KEY_18: ${{ secrets.VNPT_API_KEY_18 }}
+          VNPT_KEY_19: ${{ secrets.VNPT_API_KEY_19 }}
+          VNPT_KEY_20: ${{ secrets.VNPT_API_KEY_20 }}
+          VNPT_KEY_21: ${{ secrets.VNPT_API_KEY_21 }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          work="$RUNNER_TEMP/h36-pack"
+          trap 'rm -rf "$work"' EXIT
+          "$work/venv/bin/python" "$work/collect.py" "$work/campaign.json"
+
   minhdev5-key-preflight:
     if: github.ref == 'refs/heads/main' && github.event_name == 'push' && github.event.head_commit.message == 'minhdev5-key-preflight'
     runs-on: ubuntu-24.04
@@ -32,7 +108,7 @@ jobs:
   offline:
     if: >-
       github.ref == 'refs/heads/main' &&
-      !(github.event_name == 'push' && (github.event.head_commit.message == 'minhdev5-key-preflight' || startsWith(github.event.head_commit.message, 'vnpt-h36-regression: ')))
+      !(github.event_name == 'push' && (github.event.head_commit.message == 'minhdev5-key-preflight' || startsWith(github.event.head_commit.message, 'vnpt-h36-regression: ') || startsWith(github.event.head_commit.message, 'vnpt-h36-pack: ')))
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
