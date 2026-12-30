@@ -31,10 +31,7 @@ jobs:
           if not re.fullmatch(r'[a-z0-9][a-z0-9-]{2,39}', batch):
               raise SystemExit('FAIL: batch ID')
           key = 1
-          fixed = {"m1-pro-n1-k02-1230-r1":2,"m1-flash-n1-k03-1230-r1":3,"m1-swift-n1-k04-1230-r1":4}
-          if batch in fixed:
-              key = fixed[batch]
-          elif batch.startswith('h36-'):
+          if batch.startswith('h36-'):
               name = re.fullmatch(r'h36-h[0-9]{2}-k(0[1-9]|1[0-8])-r[1-9][0-9]*', batch)
               if name is None:
                   raise SystemExit('FAIL: H36 slot ID')
@@ -112,24 +109,7 @@ jobs:
           model = c["model"]
           args = "--ak model=" + model
           agent = "harness.agent:Agent"
-          serial = {
-              "m1-pro-n1-k02-1230-r1": (2, "pro", "low", "b6b8ff7f5ccf887727eb0c372550bd07350714a95915a5e5741c15bcbf43f413"),
-              "m1-flash-n1-k03-1230-r1": (3, "flash", "on", "6ba07d45621bf0dd73ed727dc33d994ee5ed2850e36f2e6f86b18af1f1f42e43"),
-              "m1-swift-n1-k04-1230-r1": (4, "swift", "off", "ef09f140ac9a4fe3398635967c2c67c0b7dae1bd352826c0de42183da9c0bb5a"),
-          }
-          if i in serial:
-              import hashlib
-              expected = serial[i]
-              assert not route and lane == "A" and c["concurrency"] == 1
-              assert (key, model, reasoning) == expected[:3]
-              assert hashlib.sha256(Path("docs/benchmark-requests", i + ".json").read_bytes()).hexdigest() == expected[3]
-              if model == "pro":
-                  args += " --ak effort=low"
-              if model == "flash":
-                  args += " --ak thinking=true"
-              with open(os.environ["GITHUB_ENV"], "a") as out:
-                  print("SERIAL_PROFILE=1", file=out)
-          elif i.startswith("h36-"):
+          if i.startswith("h36-"):
               name = re.fullmatch("h36-(h[0-9]{2})-k([0-9]{2})-r[1-9][0-9]*", i)
               assert name is not None
               campaign = json.loads(Path("docs/research/H36/campaign-results.json").read_text())
@@ -169,7 +149,7 @@ jobs:
               assert type(after) is int and after in (2, 5, 8) and type(correction) is bool
               args += f" --ak strong={strong} --ak threshold={after} --ak on_correction={str(correction).lower()}"
               model += f">{strong}@{after}" + "+correction" * correction
-          elif i not in serial and not i.startswith("h36-"):
+          elif not i.startswith("h36-"):
               assert model == "swift" and c["concurrency"] in (1, 4, 8)
           with open(os.environ["GITHUB_ENV"], "a") as out:
               for k,v in {"EXPERIMENT_ID":i,"SOURCE_SHA":c["source_sha"],"TASK_SCOPE":"tasks/public","LANE":lane,"KEY_INDEX":str(key),"MODEL":model,"REASONING":reasoning,"AGENT_ARGS":args,"AGENT_IMPORT_PATH":agent,"TRIAL_CONCURRENCY":str(c["concurrency"])}.items():
@@ -298,26 +278,6 @@ jobs:
           fi
           track2 submit pack "$EXPERIMENT_ID" --harness-version "$SOURCE_SHA" > "$RUNNER_TEMP/vnpt-pack.log" 2>&1 || { echo "FAIL: official pack"; exit 1; }
           echo "PASS: original official pack"
-          if [ "${SERIAL_PROFILE:-}" = "1" ]; then
-            python - <<'PY'
-          import hashlib, json, os, zipfile
-          from pathlib import Path
-          name = os.environ['EXPERIMENT_ID']
-          f = Path(f'batch_{name}.zip')
-          with zipfile.ZipFile(f) as z:
-              m = json.loads(z.read('manifest.json'))
-              assert m['batch_id'] == name and m['harness_version'] == os.environ['SOURCE_SHA']
-              assert set(m['files']) == {x.filename for x in z.infolist() if not x.is_dir()} - {'manifest.json'}
-              assert all(hashlib.sha256(z.read(k)).hexdigest() == v for k,v in m['files'].items())
-              tasks = json.loads(Path('CHECKSUMS.json').read_text())['public']
-              results = [k for k in m['files'] if k.count('/') == 2 and k.endswith('/result.json')]
-              records = [json.loads(z.read(k)) for k in results]
-              complete = sum(d.get('task_checksum') == tasks.get(d.get('task_name','').split('/')[-1], False) for d in records)
-              traced = sum(k[:-11]+'agent/trajectory.json' in m['files'] for k in results)
-              assert len(records) == len(tasks) == 100 and {d["task_name"].split("/")[-1] for d in records} == set(tasks)
-              print('Pack verification: results=%d checksums=%d trajectories=%d' % (len(results),complete,traced))
-          PY
-          fi
       - name: Store original ZIP and metrics privately
         if: always() && env.PRIVATE_RELEASE_ID != ''
         working-directory: ${{ runner.temp }}/vnpt-control
