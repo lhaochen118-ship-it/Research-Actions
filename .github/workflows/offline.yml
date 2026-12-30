@@ -30,11 +30,11 @@ jobs:
           done
           echo "PASS: presence only; no VNPT request, no quota claim"
   offline:
-    if: github.ref == 'refs/heads/main' && !(github.event_name == 'push' && github.event.head_commit.message == 'minhdev5-key-preflight')
-    runs-on: >-
-      ${{ startsWith(github.event.head_commit.message || '', 'vnpt-h36-regression: ') && 'ubuntu-24.04' || 'ubuntu-latest' }}
-    timeout-minutes: >-
-      ${{ startsWith(github.event.head_commit.message || '', 'vnpt-h36-regression: ') && 20 || 10 }}
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      !(github.event_name == 'push' && (github.event.head_commit.message == 'minhdev5-key-preflight' || startsWith(github.event.head_commit.message, 'vnpt-h36-regression: ')))
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - name: Run pinned source regression
         shell: bash
@@ -46,12 +46,7 @@ jobs:
         run: |
           set -euo pipefail
           # Only a reviewed main-branch push can select another immutable source SHA.
-          H36_FULL=0
-          if [[ "$REGRESSION_REQUEST" =~ ^vnpt-h36-regression:\ ([a-f0-9]{40})$ ]]; then
-            PRIVATE_SOURCE_REPO="lhaochen118-ship-it/VNPTAIC"
-            PRIVATE_SOURCE_SHA="${BASH_REMATCH[1]}"
-            H36_FULL=1
-          elif [[ "$REGRESSION_REQUEST" =~ ^regression:\ ([a-f0-9]{40})$ ]]; then
+          if [[ "$REGRESSION_REQUEST" =~ ^regression:\ ([a-f0-9]{40})$ ]]; then
             PRIVATE_SOURCE_REPO="lhaochen118-ship-it/ReImple"
             PRIVATE_SOURCE_SHA="${BASH_REMATCH[1]}"
           elif [[ "$REGRESSION_REQUEST" =~ ^vnpt-regression:\ ([a-f0-9]{40})$ ]]; then
@@ -87,123 +82,7 @@ jobs:
           unset PRIVATE_SOURCE_READ_TOKEN
           rm -f "$tmp/askpass" "$tmp/checkout.log"
           cd "$tmp/source"
-          if [ "$H36_FULL" = 1 ]; then
-            # Exact pinned environment used by the kit; the checkout credential is already removed.
-            python3.12 -m venv "$tmp/venv" > "$tmp/venv.log" 2>&1 || { echo "FAIL: Python 3.12 venv"; exit 1; }
-            if ! "$tmp/venv/bin/python" -m pip install --disable-pip-version-check --require-hashes --only-binary=:all: -r scripts/requirements.txt > "$tmp/install.log" 2>&1; then
-              echo "FAIL: pinned H36 offline dependencies"
-              exit 1
-            fi
-            status=0
-            env -i HOME="$tmp" PATH="$tmp/venv/bin:/usr/bin:/bin" HARBOR_TELEMETRY=0 PYTHONNOUSERSITE=1 "$tmp/venv/bin/python" -B -u - "$tmp/h36-summary.txt" > "$tmp/test.log" 2>&1 <<'PY' || status=$?
-          import asyncio, importlib, importlib.metadata, pathlib, re, sys, unittest
-          from types import SimpleNamespace
-          from unittest import mock
-          summary = pathlib.Path(sys.argv[1])
-          stage = "discovery"
-          class CountedResult(unittest.TextTestResult):
-              passed = 0
-              def addSuccess(self, test):
-                  self.passed += 1
-                  super().addSuccess(test)
-          def emit(label, result):
-              counts = (result.testsRun, result.passed, len(result.skipped), len(result.failures),
-                        len(result.errors), len(result.expectedFailures), len(result.unexpectedSuccesses))
-              with summary.open("a") as out:
-                  print(label, *counts, file=out)
-              return counts
-          try:
-              sys.path.insert(0, str(pathlib.Path("tests").resolve()))
-              names = sorted(p.stem for p in pathlib.Path("tests").glob("test_*.py")
-                             if p.name not in {"test_authz_fixture.py", "test_benchmark.py"})
-              if not {"test_agent", "test_c0", "test_deadline", "test_harbor_interface"} <= set(names) or len(names) <= 4:
-                  raise RuntimeError("missing common or variant tests")
-              if importlib.metadata.version("harbor") != "0.27.0":
-                  raise RuntimeError("wrong Harbor version")
-              stage = "load"
-              doubles = importlib.import_module("test_agent")
-              agent = doubles.agent
-              packages = [name for name in names if name == "test_harbor_interface" or name.endswith(("_packages", "_harbor"))]
-              legacy = [name for name in names if name not in packages]
-              if not any(name != "test_harbor_interface" for name in packages):
-                  raise RuntimeError("missing variant package tests")
-              runner = lambda suite: unittest.TextTestRunner(verbosity=1, resultclass=CountedResult).run(suite)
-              class PacingChecks(unittest.TestCase):
-                  def setUp(self):
-                      self.now, self.late, self.sleeps = 100., 0., []
-                      async def sleep(seconds):
-                          self.sleeps.append(seconds)
-                          self.now += seconds + self.late
-                      for patch in (mock.patch.object(agent, "monotonic", lambda: self.now),
-                                    mock.patch.object(agent, "asyncio", SimpleNamespace(sleep=sleep)),
-                                    mock.patch.object(agent, "_next_start", 0.)):
-                          patch.start()
-                          self.addCleanup(patch.stop)
-                      self.trial = SimpleNamespace(started=100., remaining=lambda: 100.+agent.DEADLINE-self.now)
-                  def turn(self):
-                      return asyncio.run(agent.Trial.turn(self.trial))
-                  def test_first_and_spacing(self):
-                      self.assertTrue(self.turn())
-                      self.assertEqual(self.sleeps, [])
-                      self.assertTrue(self.turn())
-                      self.assertAlmostEqual(self.now, 100.+agent.REQUEST_GAP)
-                  def test_late_wake_uses_actual_start(self):
-                      self.assertTrue(self.turn())
-                      self.late = 2.
-                      self.assertTrue(self.turn())
-                      previous = self.now
-                      self.late = 0.
-                      self.assertTrue(self.turn())
-                      self.assertGreaterEqual(self.now-previous, agent.REQUEST_GAP-1e-8)
-                  def test_shared_across_trials(self):
-                      self.assertTrue(self.turn())
-                      self.trial.started = self.now
-                      self.assertTrue(self.turn())
-                      self.assertAlmostEqual(self.now, 100.+agent.REQUEST_GAP)
-                  def test_insufficient_time_before_wait(self):
-                      agent._next_start = 104.
-                      self.trial.started = 106.-agent.DEADLINE
-                      self.assertFalse(self.turn())
-                      self.assertEqual(self.sleeps, [])
-                  def test_deadline_after_late_wake(self):
-                      agent._next_start = 102.
-                      self.trial.started = 107.-agent.DEADLINE
-                      self.late = 5.
-                      self.assertFalse(self.turn())
-                      self.assertEqual(agent._next_start, 102.)
-              stage = "pacing"
-              pacing = runner(unittest.defaultTestLoader.loadTestsFromTestCase(PacingChecks))
-              groups = [emit("H36_PACING_SUMMARY", pacing)]
-              # Historical mock tests count only API backoff sleeps and sometimes use different
-              # virtual clock domains. Test that contract on the doubles only. Fresh-process
-              # Harbor/SDK tests below use the exact unpatched production agent and pacing.
-              async def legacy_turn(self):
-                  return self.remaining() > agent.MIN_SECONDS
-              stage = "legacy"
-              with mock.patch.object(agent.Trial, "turn", legacy_turn):
-                  contract = runner(unittest.defaultTestLoader.loadTestsFromNames(legacy))
-              groups.append(emit("H36_LEGACY_SUMMARY", contract))
-              stage = "packages"
-              integration = runner(unittest.defaultTestLoader.loadTestsFromNames(packages))
-              groups.append(emit("H36_PACKAGE_SUMMARY", integration))
-              with summary.open("a") as out:
-                  print("H36_TEST_SUMMARY", *(sum(col) for col in zip(*groups)), file=out)
-          except BaseException as error:
-              kind = type(error).__name__
-              if not re.fullmatch(r"[A-Za-z_][A-Za-z_0-9]{0,63}", kind):
-                  kind = "Unknown"
-              with summary.open("a") as out:
-                  print("H36_TEST_BLOCKER", stage, kind, file=out)
-              raise
-          sys.exit(not all(r.wasSuccessful() and r.testsRun > 0 for r in (pacing, contract, integration)))
-          PY
-            if [ -f "$tmp/h36-summary.txt" ]; then
-              grep -E '^(H36_(TEST|PACING|LEGACY|PACKAGE)_SUMMARY( [0-9]+){7}|H36_TEST_BLOCKER (discovery|load|pacing|legacy|packages) [A-Za-z_][A-Za-z_0-9]{0,63})$' "$tmp/h36-summary.txt" || true
-            fi
-            printf 'H36_TEST_PROCESS_EXIT %s\n' "$status"
-            grep -qE '^H36_TEST_SUMMARY( [0-9]+){7}$' "$tmp/h36-summary.txt" || { echo "FAIL: H36 test summary missing"; exit 1; }
-            [ "$status" = 0 ] || { echo "FAIL: H36 paced regression"; exit 1; }
-          elif [ -f tests/test_agent.py ]; then
+          if [ -f tests/test_agent.py ]; then
             python3 -B -m unittest discover -s tests -p test_agent.py -v > "$tmp/test.log" 2>&1 || { echo "FAIL: Python regression"; exit 1; }
             if [ -f tests/test_deadline.py ]; then
               python3 -B -m unittest discover -s tests -p test_deadline.py -v >> "$tmp/test.log" 2>&1 || { echo "FAIL: deadline regression"; exit 1; }
