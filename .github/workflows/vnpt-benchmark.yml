@@ -32,7 +32,7 @@ jobs:
               raise SystemExit('FAIL: batch ID')
           key = 1
           if batch.startswith('h36-'):
-              name = re.fullmatch(r'h36-h[0-9]{2}-k(0[1-9]|1[0-8])-r[1-9][0-9]*', batch)
+              name = re.fullmatch(r'h36-h[0-9]{2}-k(0[1-9]|1[0-9]|2[0-2])-r[1-9][0-9]*', batch)
               if name is None:
                   raise SystemExit('FAIL: H36 slot ID')
               key = int(name[1])
@@ -185,7 +185,11 @@ jobs:
             env.KEY_INDEX == '15' && secrets.VNPT_API_KEY_15 ||
             env.KEY_INDEX == '16' && secrets.VNPT_API_KEY_16 ||
             env.KEY_INDEX == '17' && secrets.VNPT_API_KEY_17 ||
-            env.KEY_INDEX == '18' && secrets.VNPT_API_KEY_18
+            env.KEY_INDEX == '18' && secrets.VNPT_API_KEY_18 ||
+            env.KEY_INDEX == '19' && secrets.VNPT_API_KEY_19 ||
+            env.KEY_INDEX == '20' && secrets.VNPT_API_KEY_20 ||
+            env.KEY_INDEX == '21' && secrets.VNPT_API_KEY_21 ||
+            env.KEY_INDEX == '22' && secrets.VNPT_API_KEY_22
             || '') != '' }}
         run: |
           [ "$KEY_CONFIGURED" = true ] || { echo "FAIL: VNPT_API_KEY_$KEY_INDEX is MISSING"; exit 1; }
@@ -249,7 +253,11 @@ jobs:
             env.KEY_INDEX == '15' && secrets.VNPT_API_KEY_15 ||
             env.KEY_INDEX == '16' && secrets.VNPT_API_KEY_16 ||
             env.KEY_INDEX == '17' && secrets.VNPT_API_KEY_17 ||
-            env.KEY_INDEX == '18' && secrets.VNPT_API_KEY_18
+            env.KEY_INDEX == '18' && secrets.VNPT_API_KEY_18 ||
+            env.KEY_INDEX == '19' && secrets.VNPT_API_KEY_19 ||
+            env.KEY_INDEX == '20' && secrets.VNPT_API_KEY_20 ||
+            env.KEY_INDEX == '21' && secrets.VNPT_API_KEY_21 ||
+            env.KEY_INDEX == '22' && secrets.VNPT_API_KEY_22
             || '' }}
         shell: bash
         run: |
