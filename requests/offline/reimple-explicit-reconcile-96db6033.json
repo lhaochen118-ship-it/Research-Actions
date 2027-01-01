@@ -1,0 +1,5 @@
+{
+  "source_repo": "lhaochen118-ship-it/ReImple",
+  "source_sha": "96db6033862e22d70e8b675d7323566835368e31",
+  "purpose": "Pinned regression for existing coordinator manual reconcile invocation; no live dispatch"
+}
