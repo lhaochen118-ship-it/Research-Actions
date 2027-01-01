@@ -1,0 +1,5 @@
+{
+  "source_repo": "lhaochen118-ship-it/ReImple",
+  "source_sha": "fdce642ffe2a6c79b71af824c7e5a7742ec85237",
+  "purpose": "Regression for sanitized peer reconcile failure counters; no live dispatch"
+}
