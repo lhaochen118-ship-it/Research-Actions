@@ -113,7 +113,6 @@ jobs:
           fi
           rc=0
           REIMPLE_CONTROL_SHA="$(git rev-parse HEAD)" node cli/peer-writer.mjs "$PEER_PROCESS" > "$RUNNER_TEMP/reimple-worker.log" 2>&1 || rc=$?
-          grep -E '^PEER_WRITER_ERRORS \{"request":[0-9]+,"dispatch":[0-9]+,"projection":[0-9]+,"returns":[0-9]+,"wake":[0-9]+,"relay":[0-9]+\}$|^PEER_WRITER_FATAL
- "$RUNNER_TEMP/reimple-worker.log" || true
+          grep -E '^PEER_WRITER_ERRORS \{"request":[0-9]+,"dispatch":[0-9]+,"projection":[0-9]+,"returns":[0-9]+,"wake":[0-9]+,"relay":[0-9]+\}$|^PEER_WRITER_FATAL$' "$RUNNER_TEMP/reimple-worker.log" || true
           [[ "$rc" -eq 0 ]] || { echo "FAIL: peer writer; inspect private state/receipts"; exit 1; }
           echo "PASS: peer writer"

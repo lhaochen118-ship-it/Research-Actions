@@ -1,0 +1,4 @@
+{
+  "mode": "reconcile",
+  "reason": "Fix log filter syntax in rejected workflow; previous invocation created no job"
+}
