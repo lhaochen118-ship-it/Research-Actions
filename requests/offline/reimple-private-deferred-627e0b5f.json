@@ -1,0 +1,5 @@
+{
+  "source_repo": "lhaochen118-ship-it/ReImple",
+  "source_sha": "627e0b5fc34a1142332b38701bb2bdd5eab7c2cf",
+  "purpose": "Regression for partial private deferred diagnostic update; no live dispatch"
+}
