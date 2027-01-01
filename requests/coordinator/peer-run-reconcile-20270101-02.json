@@ -1,0 +1,4 @@
+{
+  "mode": "reconcile",
+  "reason": "Accept existing relayed CODE receipts and inspect fixed numeric error counts; do not replay existing CPU or Claude work"
+}
