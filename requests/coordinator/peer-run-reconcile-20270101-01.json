@@ -1,0 +1,4 @@
+{
+  "reason": "One operator-requested explicit recovery sweep using the existing coordinator; not a schedule event",
+  "mode": "reconcile"
+}
