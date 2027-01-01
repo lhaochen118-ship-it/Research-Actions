@@ -6,7 +6,7 @@ on:
     branches: [main]
     paths: ['requests/coordinator/peer-run-*.json', 'requests/coordinator/compute-run-*.json']
   schedule:
-    - cron: '7,22,37,52 * * * *'
+    - cron: '7-52/15 * * * *'
   workflow_dispatch:
     inputs:
       process_id:
