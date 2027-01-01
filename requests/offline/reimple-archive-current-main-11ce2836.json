@@ -1,0 +1,5 @@
+{
+  "source_repo": "lhaochen118-ship-it/ReImple",
+  "source_sha": "11ce2836c0f10caf7c26a59b74a1d8ff2789b568",
+  "purpose": "Regression of existing archival candidate merged with current main; offline only; no request removal"
+}
