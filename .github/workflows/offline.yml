@@ -177,14 +177,14 @@ jobs:
             marker="requests/offline/$RI_PLAN_ID.json"
             if ! (
               export GIT_TERMINAL_PROMPT=0
-              git init -q "$tmp/plan"
-              git -C "$tmp/plan" remote add origin https://github.com/lhaochen118-ship-it/Research-Actions.git
-              git -C "$tmp/plan" fetch -q --no-tags --depth=2 origin "$GITHUB_SHA"
-              test "$(git -C "$tmp/plan" rev-parse FETCH_HEAD)" = "$GITHUB_SHA"
-              test "$(git -C "$tmp/plan" diff-tree --no-commit-id --diff-filter=A --name-only -r "$GITHUB_SHA^" "$GITHUB_SHA" -- "$marker")" = "$marker"
-              test "$(git -C "$tmp/plan" cat-file -t "$GITHUB_SHA:$marker")" = blob
-              size="$(git -C "$tmp/plan" cat-file -s "$GITHUB_SHA:$marker")"
-              test "$size" -gt 0 && test "$size" -le 8192
+              git init -q "$tmp/plan" || exit 1
+              git -C "$tmp/plan" remote add origin https://github.com/lhaochen118-ship-it/Research-Actions.git || exit 1
+              git -C "$tmp/plan" fetch -q --no-tags --depth=2 origin "$GITHUB_SHA" || exit 1
+              test "$(git -C "$tmp/plan" rev-parse FETCH_HEAD)" = "$GITHUB_SHA" || exit 1
+              test "$(git -C "$tmp/plan" diff-tree --no-commit-id --diff-filter=A --name-only -r "$GITHUB_SHA^" "$GITHUB_SHA" -- "$marker")" = "$marker" || exit 1
+              test "$(git -C "$tmp/plan" cat-file -t "$GITHUB_SHA:$marker")" = blob || exit 1
+              size="$(git -C "$tmp/plan" cat-file -s "$GITHUB_SHA:$marker")" || exit 1
+              test "$size" -gt 0 && test "$size" -le 8192 || exit 1
               git -C "$tmp/plan" show "$GITHUB_SHA:$marker" > "$tmp/plan.json"
             ) > "$tmp/plan.log" 2>&1; then
               echo "FAIL: missing, reused or oversized source plan"
