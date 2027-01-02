@@ -136,7 +136,7 @@ jobs:
             # The request selects data only; the reviewed executable is fixed here.
             RI_PLAN_ID="${BASH_REMATCH[1]}"
             PRIVATE_SOURCE_REPO="lhaochen118-ship-it/Research-Infrastructure"
-            PRIVATE_SOURCE_SHA="0189c33f6b8f6cb36a425bf37018b71e45b1ac99"
+            PRIVATE_SOURCE_SHA="068e340ef3a7ef0439d20a1e7eff44c74c49c87c"
           elif [[ "$REGRESSION_REQUEST" == ri-source-integration:* || "$REGRESSION_REQUEST" == ri-source-plan:* ]]; then
             echo "FAIL: invalid Research-Infrastructure integration request"
             exit 1
@@ -194,7 +194,7 @@ jobs:
           fi
           cd "$tmp/source"
           if [[ -n "$RI_PLAN_ID" || "$REGRESSION_REQUEST" == "ri-source-integration: 8b73d480d26c15b9e1900376fc1fd5a47b7c8eb0" ]]; then
-            # Reviewed public metadata or the original fixed-file integrity fixture.
+            # Reviewed public source plans or the original fixed-file integrity fixture.
             # No private source query, arbitrary executable or artifact.
             python3 -B -m unittest discover -s tests -v > "$tmp/test.log" 2>&1 || { echo "FAIL: Research-Infrastructure offline regression"; exit 1; }
             python3 - "$tmp/test.log" <<'PY'
@@ -204,7 +204,7 @@ jobs:
           PY
             if [[ -n "$RI_PLAN_ID" ]]; then
               RI_SOURCE_COMMIT="$PRIVATE_SOURCE_SHA" ASSET_MODE=public_plan_ci RI_ASSET_PLAN="$tmp/plan.json" python3 -B -m research.asset_sources
-              echo "PASS: bounded public source metadata; no asset bytes"
+              echo "PASS: bounded public source plan; no retained asset bytes"
             else
               RI_SOURCE_COMMIT="$PRIVATE_SOURCE_SHA" ASSET_MODE=public_fixture_ci python3 -B -m research.asset_transfer
               echo "PASS: fixed public source integration; no binary artifact"
