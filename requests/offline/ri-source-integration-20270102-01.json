@@ -1,0 +1,5 @@
+{
+  "id": "ri-source-integration-20270102-01",
+  "purpose": "fixed public source integration regression",
+  "source_commit": "dc951e0b498629cf5fa7c4273fc2b5edbb13d85a"
+}
