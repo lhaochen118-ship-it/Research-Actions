@@ -1,0 +1,12 @@
+{
+  "targets": [
+    {
+      "kind": "kaggle_dataset_search",
+      "query": "longmemeval"
+    },
+    {
+      "kind": "kaggle_dataset_search",
+      "query": "smollm2"
+    }
+  ]
+}

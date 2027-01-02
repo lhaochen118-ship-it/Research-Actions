@@ -122,6 +122,7 @@ jobs:
         run: |
           set -euo pipefail
           # Only a reviewed main-branch push can select another immutable source SHA.
+          RI_PLAN_ID=""
           if [[ "$REGRESSION_REQUEST" =~ ^regression:\ ([a-f0-9]{40})$ ]]; then
             PRIVATE_SOURCE_REPO="lhaochen118-ship-it/ReImple"
             PRIVATE_SOURCE_SHA="${BASH_REMATCH[1]}"
@@ -131,8 +132,13 @@ jobs:
           elif [[ "$REGRESSION_REQUEST" == "ri-source-integration: 8b73d480d26c15b9e1900376fc1fd5a47b7c8eb0" ]]; then
             PRIVATE_SOURCE_REPO="lhaochen118-ship-it/Research-Infrastructure"
             PRIVATE_SOURCE_SHA="8b73d480d26c15b9e1900376fc1fd5a47b7c8eb0"
-          elif [[ "$REGRESSION_REQUEST" == ri-source-integration:* ]]; then
-            echo "FAIL: unreviewed Research-Infrastructure source integration pin"
+          elif [[ "$REGRESSION_REQUEST" =~ ^ri-source-plan:\ ([a-z0-9][a-z0-9-]{0,79})$ ]]; then
+            # The request selects data only; the reviewed executable is fixed here.
+            RI_PLAN_ID="${BASH_REMATCH[1]}"
+            PRIVATE_SOURCE_REPO="lhaochen118-ship-it/Research-Infrastructure"
+            PRIVATE_SOURCE_SHA="0189c33f6b8f6cb36a425bf37018b71e45b1ac99"
+          elif [[ "$REGRESSION_REQUEST" == ri-source-integration:* || "$REGRESSION_REQUEST" == ri-source-plan:* ]]; then
+            echo "FAIL: invalid Research-Infrastructure integration request"
             exit 1
           fi
           if [[ ! "$PRIVATE_SOURCE_REPO" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ || ! "$PRIVATE_SOURCE_SHA" =~ ^[a-f0-9]{40}$ || -z "$PRIVATE_SOURCE_READ_TOKEN" ]]; then
@@ -163,18 +169,46 @@ jobs:
           fi
           unset PRIVATE_SOURCE_READ_TOKEN
           rm -f "$tmp/askpass" "$tmp/checkout.log"
+          if [[ -n "$RI_PLAN_ID" ]]; then
+            # Read the exact newly added public marker as bounded JSON, never execute its code.
+            [[ "$GITHUB_REPOSITORY" == lhaochen118-ship-it/Research-Actions &&
+               "$GITHUB_EVENT_NAME" == push && "$GITHUB_REF" == refs/heads/main &&
+               "$GITHUB_RUN_ATTEMPT" == 1 && "$GITHUB_SHA" =~ ^[a-f0-9]{40}$ ]] || { echo "FAIL: unauthorized source plan event"; exit 1; }
+            marker="requests/offline/$RI_PLAN_ID.json"
+            if ! (
+              export GIT_TERMINAL_PROMPT=0
+              git init -q "$tmp/plan"
+              git -C "$tmp/plan" remote add origin https://github.com/lhaochen118-ship-it/Research-Actions.git
+              git -C "$tmp/plan" fetch -q --no-tags --depth=2 origin "$GITHUB_SHA"
+              test "$(git -C "$tmp/plan" rev-parse FETCH_HEAD)" = "$GITHUB_SHA"
+              test "$(git -C "$tmp/plan" diff-tree --no-commit-id --diff-filter=A --name-only -r "$GITHUB_SHA^" "$GITHUB_SHA" -- "$marker")" = "$marker"
+              test "$(git -C "$tmp/plan" cat-file -t "$GITHUB_SHA:$marker")" = blob
+              size="$(git -C "$tmp/plan" cat-file -s "$GITHUB_SHA:$marker")"
+              test "$size" -gt 0 && test "$size" -le 8192
+              git -C "$tmp/plan" show "$GITHUB_SHA:$marker" > "$tmp/plan.json"
+            ) > "$tmp/plan.log" 2>&1; then
+              echo "FAIL: missing, reused or oversized source plan"
+              exit 1
+            fi
+            rm -rf "$tmp/plan" "$tmp/plan.log"
+          fi
           cd "$tmp/source"
-          if [[ "$REGRESSION_REQUEST" == "ri-source-integration: 8b73d480d26c15b9e1900376fc1fd5a47b7c8eb0" ]]; then
-            # This exact reviewed public-fixture source is the only online
-            # integration in this route. No private source query or artifact.
+          if [[ -n "$RI_PLAN_ID" || "$REGRESSION_REQUEST" == "ri-source-integration: 8b73d480d26c15b9e1900376fc1fd5a47b7c8eb0" ]]; then
+            # Reviewed public metadata or the original fixed-file integrity fixture.
+            # No private source query, arbitrary executable or artifact.
             python3 -B -m unittest discover -s tests -v > "$tmp/test.log" 2>&1 || { echo "FAIL: Research-Infrastructure offline regression"; exit 1; }
             python3 - "$tmp/test.log" <<'PY'
           import pathlib, re, sys
           for count in re.findall(r"(?m)^Ran (\d+) tests? in ", pathlib.Path(sys.argv[1]).read_text()):
               print("PASS: Python tests", count)
           PY
-            RI_SOURCE_COMMIT="$PRIVATE_SOURCE_SHA" ASSET_MODE=public_fixture_ci python3 -B -m research.asset_transfer
-            echo "PASS: fixed public source integration; no binary artifact"
+            if [[ -n "$RI_PLAN_ID" ]]; then
+              RI_SOURCE_COMMIT="$PRIVATE_SOURCE_SHA" ASSET_MODE=public_plan_ci RI_ASSET_PLAN="$tmp/plan.json" python3 -B -m research.asset_sources
+              echo "PASS: bounded public source metadata; no asset bytes"
+            else
+              RI_SOURCE_COMMIT="$PRIVATE_SOURCE_SHA" ASSET_MODE=public_fixture_ci python3 -B -m research.asset_transfer
+              echo "PASS: fixed public source integration; no binary artifact"
+            fi
             exit 0
           elif [ -f tests/test_agent.py ]; then
             python3 -B -m unittest discover -s tests -p test_agent.py -v > "$tmp/test.log" 2>&1 || { echo "FAIL: Python regression"; exit 1; }
