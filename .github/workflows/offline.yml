@@ -128,9 +128,12 @@ jobs:
           elif [[ "$REGRESSION_REQUEST" =~ ^vnpt-regression:\ ([a-f0-9]{40})$ ]]; then
             PRIVATE_SOURCE_REPO="lhaochen118-ship-it/VNPTAIC"
             PRIVATE_SOURCE_SHA="${BASH_REMATCH[1]}"
-          elif [[ "$REGRESSION_REQUEST" == "ri-source-integration: dc951e0b498629cf5fa7c4273fc2b5edbb13d85a" ]]; then
+          elif [[ "$REGRESSION_REQUEST" == "ri-source-integration: 8b73d480d26c15b9e1900376fc1fd5a47b7c8eb0" ]]; then
             PRIVATE_SOURCE_REPO="lhaochen118-ship-it/Research-Infrastructure"
-            PRIVATE_SOURCE_SHA="dc951e0b498629cf5fa7c4273fc2b5edbb13d85a"
+            PRIVATE_SOURCE_SHA="8b73d480d26c15b9e1900376fc1fd5a47b7c8eb0"
+          elif [[ "$REGRESSION_REQUEST" == ri-source-integration:* ]]; then
+            echo "FAIL: unreviewed Research-Infrastructure source integration pin"
+            exit 1
           fi
           if [[ ! "$PRIVATE_SOURCE_REPO" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ || ! "$PRIVATE_SOURCE_SHA" =~ ^[a-f0-9]{40}$ || -z "$PRIVATE_SOURCE_READ_TOKEN" ]]; then
             echo "FAIL: source configuration missing or invalid"
@@ -161,7 +164,7 @@ jobs:
           unset PRIVATE_SOURCE_READ_TOKEN
           rm -f "$tmp/askpass" "$tmp/checkout.log"
           cd "$tmp/source"
-          if [[ "$REGRESSION_REQUEST" == "ri-source-integration: dc951e0b498629cf5fa7c4273fc2b5edbb13d85a" ]]; then
+          if [[ "$REGRESSION_REQUEST" == "ri-source-integration: 8b73d480d26c15b9e1900376fc1fd5a47b7c8eb0" ]]; then
             # This exact reviewed public-fixture source is the only online
             # integration in this route. No private source query or artifact.
             python3 -B -m unittest discover -s tests -v > "$tmp/test.log" 2>&1 || { echo "FAIL: Research-Infrastructure offline regression"; exit 1; }

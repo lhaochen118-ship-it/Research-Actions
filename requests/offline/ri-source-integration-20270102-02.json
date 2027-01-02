@@ -1,0 +1,6 @@
+{
+  "id": "ri-source-integration-20270102-02",
+  "purpose": "one corrected source-integration regression; official HF HTTPS storage hosts",
+  "source_commit": "8b73d480d26c15b9e1900376fc1fd5a47b7c8eb0",
+  "prior_failed_run": 53262885328
+}
